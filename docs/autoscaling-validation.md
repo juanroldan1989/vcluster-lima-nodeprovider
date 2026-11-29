@@ -97,6 +97,8 @@ Created `lima-mac-multi-a` and `lima-mac-multi-b` through Platform. Each receive
 
 This verifies macOS tenant isolation for managed deletion and reuse of shared capacity. It does not test that an additional tenant is denied while both slots are occupied, nor larger concurrent workloads or multi-tenant autoscaling/consolidation interactions.
 
+**Follow-up acceptance still needed:** with tenants A and B each holding one Ready worker at the shared cap of two, create tenant C. Verify the shared inventory never exceeds two and C does not receive a Ready worker while both slots are occupied. Record the Platform claim/tenant conditions and non-secret events that explain the capacity rejection or pending request. Delete A through Platform; verify B stays Ready and C can then receive a Ready worker in the released slot. Finally delete B and C through Platform and confirm no claims, ownership records or VMs remain. Do not manually delete a claim or VM during this check.
+
 ## Linux Ubuntu/QEMU end-to-end acceptance
 
 **Test date:** 2026-11-29. **Result: passed for the tested single-tenant lifecycle.** This is experimental Linux validation, not a complete supported compatibility commitment.
