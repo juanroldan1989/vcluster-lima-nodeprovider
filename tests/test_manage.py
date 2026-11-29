@@ -76,10 +76,12 @@ class SetupTests(unittest.TestCase):
         self.assertIn("version: 0.37.5", tenant)
         self.assertNotIn("version: 0.37.4", tenant)
 
-    def test_linux_profile_renders_qemu_architecture_and_requires_explicit_endpoint(self):
+    def test_linux_profile_auto_discovers_helper_endpoint(self):
         self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
-        self.args.api_url = "https://192.168.178.121:18443"
-        config = self.prepare()
+        with patch.object(manage, "discover_api_url", return_value="https://192.168.178.121:18443") as discover:
+            config = self.prepare()
+        discover.assert_called_once_with("host-test", 18443)
+        self.assertEqual(config["api_url"], "https://192.168.178.121:18443")
         provider = (self.directory / "node-provider.yaml").read_text()
         self.assertEqual(config["platform_profile"], "linux-x86_64-qemu")
         self.assertIn("displayName: Lima (Linux x86_64)", provider)
@@ -96,10 +98,95 @@ class SetupTests(unittest.TestCase):
         self.assertIn("UMask=0077", contents)
         self.assertIn("StandardOutput=append:", contents)
 
-    def test_linux_profile_rejects_docker_desktop_default_endpoint(self):
+    def test_linux_setup_uses_the_current_kubectl_context_by_default(self):
         self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
-        with self.assertRaisesRegex(ValueError, "requires --api-url"):
-            self.prepare()
+        self.args.context = None
+        with patch.object(manage, "kubernetes_current_context", return_value="ubuntu-k3s") as current, \
+             patch.object(manage, "discover_api_url", return_value="https://192.168.178.121:18443") as discover:
+            config = self.prepare()
+        current.assert_called_once_with()
+        discover.assert_called_once_with("ubuntu-k3s", 18443)
+        self.assertEqual(config["platform"]["context"], "ubuntu-k3s")
+
+    def test_current_kubectl_context_requires_a_selected_context(self):
+        self.run.return_value = SimpleNamespace(stdout=b"  \n")
+        with self.assertRaisesRegex(ValueError, "no current context"):
+            manage.kubernetes_current_context()
+
+    def test_explicit_api_url_overrides_linux_endpoint_discovery(self):
+        self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
+        self.args.api_url = "https://helper.lab.example:19443"
+        with patch.object(manage, "discover_api_url") as discover:
+            config = self.prepare()
+        self.assertEqual(config["api_url"], "https://helper.lab.example:19443")
+        discover.assert_not_called()
+
+    def test_endpoint_discovery_uses_the_unique_ipv4_node_internal_address(self):
+        self.run.return_value = SimpleNamespace(stdout=json.dumps({"items": [
+            {"status": {"addresses": [
+                {"type": "Hostname", "address": "lab-host"},
+                {"type": "InternalIP", "address": "2001:db8::121"},
+                {"type": "InternalIP", "address": "192.168.178.121"},
+            ]}},
+        ]}).encode())
+        self.assertEqual(manage.discover_api_url("host-test", 18443), "https://192.168.178.121:18443")
+        self.assertEqual(self.run.call_args.args[0], ["kubectl", "--context", "host-test", "get", "nodes", "-o", "json"])
+
+    def test_endpoint_discovery_rejects_ambiguous_or_missing_node_addresses(self):
+        cases = (
+            ([{"status": {"addresses": [{"type": "InternalIP", "address": "192.168.1.10"}]}},
+              {"status": {"addresses": [{"type": "InternalIP", "address": "192.168.1.11"}]}}], "multiple node InternalIP"),
+            ([{"status": {"addresses": [{"type": "Hostname", "address": "lab-host"}]}}], "No routable IPv4 Kubernetes node InternalIP"),
+            ([{"status": {"addresses": [{"type": "InternalIP", "address": "127.0.0.1"}]}}], "No routable IPv4 Kubernetes node InternalIP"),
+            ([{"status": {"addresses": [{"type": "InternalIP", "address": "not-an-ip"}]}}], "invalid node addresses"),
+        )
+        for nodes, message in cases:
+            self.run.return_value = SimpleNamespace(stdout=json.dumps({"items": nodes}).encode())
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                manage.discover_api_url("host-test", 18443)
+
+    def test_endpoint_discovery_failure_suggests_explicit_override(self):
+        self.run.side_effect = RuntimeError("kubectl failed")
+        with self.assertRaisesRegex(ValueError, "verify kubectl access or provide --api-url"):
+            manage.discover_api_url("host-test", 18443)
+
+    def test_linux_check_probes_the_configured_endpoint_from_platform(self):
+        self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
+        self.args.api_url = "https://192.168.178.121:18443"
+        config = self.prepare()
+        Path(config["cert_file"]).write_text("PUBLIC TEST CERTIFICATE\n")
+        token = Path(config["token_file"]).read_text().strip()
+        self.run.reset_mock()
+        self.run.return_value = SimpleNamespace(
+            stdout=json.dumps({"config_id": server.configuration_id(config)}).encode()
+        )
+        with patch.object(manage, "health", return_value={"status": "ok"}), patch("builtins.print"):
+            manage.check(self.args)
+        self.run.assert_called_once()
+        command = self.run.call_args.args[0]
+        self.assertIn("exec", command)
+        self.assertIn("--cacert", command[-1])
+        self.assertIn((config["api_url"] + "/healthz").encode(), self.run.call_args.kwargs["input"])
+        self.assertIn(token.encode(), self.run.call_args.kwargs["input"])
+        self.assertNotIn(token, " ".join(command))
+
+    def test_linux_check_reports_remote_probe_failure_without_secrets(self):
+        self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
+        self.args.api_url = "https://192.168.178.121:18443"
+        config = self.prepare()
+        Path(config["cert_file"]).write_text("PUBLIC TEST CERTIFICATE\n")
+        token = Path(config["token_file"]).read_text().strip()
+        with patch.object(manage, "health", return_value={"status": "ok"}), \
+             patch.object(manage, "run", side_effect=RuntimeError("kubectl failed")), \
+             patch("builtins.print"), \
+             self.assertRaisesRegex(RuntimeError, "Platform connectivity probe failed") as caught:
+            manage.check(self.args)
+        message = str(caught.exception)
+        self.assertIn("platform-test/loft", message)
+        self.assertIn("host-test", message)
+        self.assertIn(config["api_url"], message)
+        self.assertIn("curl/base64/mktemp", message)
+        self.assertNotIn(token, message)
 
     def test_private_artifacts_and_credentials_survive_repeated_prepare(self):
         config = self.prepare()

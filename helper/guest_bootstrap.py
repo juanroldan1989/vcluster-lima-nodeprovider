@@ -44,8 +44,8 @@ def configure_platform_hosts(hosts):
         reachable = subprocess.run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if reachable.returncode == 0:
             continue
-        # Public DNS is normally correct for loft.host. Use the Mac gateway
-        # only when the endpoint is unreachable through its normal address.
+        # Public DNS is normally correct for hosted Platform endpoints. Use
+        # the Lima host gateway when a local endpoint is unreachable via DNS.
         if gateway is None:
             raise RuntimeError("Platform endpoint is unreachable and the Lima gateway cannot be resolved")
         original = path.read_text()

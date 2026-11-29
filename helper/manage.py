@@ -157,6 +157,58 @@ def endpoint(value):
     return value.rstrip("/")
 
 
+def discover_api_url(context, port):
+    """Use a single Kubernetes node's InternalIP as this host's helper address."""
+    try:
+        result = run(["kubectl", "--context", context, "get", "nodes", "-o", "json"])
+    except RuntimeError:
+        raise ValueError(
+            "Could not discover the Linux helper address from Kubernetes context " + context +
+            "; verify kubectl access or provide --api-url explicitly"
+        ) from None
+    try:
+        nodes = json.loads(result.stdout).get("items", [])
+        addresses = set()
+        for node in nodes:
+            for address in node.get("status", {}).get("addresses", []):
+                if address.get("type") != "InternalIP":
+                    continue
+                parsed = ipaddress.ip_address(address["address"])
+                if parsed.version != 4:
+                    continue
+                if not any((parsed.is_loopback, parsed.is_link_local, parsed.is_unspecified,
+                            parsed.is_multicast, parsed.is_reserved)):
+                    addresses.add(str(parsed))
+    except (ValueError, TypeError, AttributeError, KeyError):
+        raise ValueError(
+            "Kubernetes returned invalid node addresses for context " + context +
+            "; provide --api-url explicitly"
+        ) from None
+    if not addresses:
+        raise ValueError(
+            "No routable IPv4 Kubernetes node InternalIP was found in context " + context +
+            "; provide --api-url explicitly"
+        )
+    if len(addresses) != 1:
+        raise ValueError(
+            "Kubernetes context " + context + " has multiple node InternalIP addresses; "
+            "automatic Linux helper discovery requires one local host address. Provide --api-url explicitly."
+        )
+    return endpoint("https://" + next(iter(addresses)) + ":" + str(port))
+
+
+def kubernetes_current_context():
+    """Return kubectl's selected context without changing the user's kubeconfig."""
+    try:
+        result = run(["kubectl", "config", "current-context"])
+    except RuntimeError:
+        raise ValueError("Could not determine the current kubectl context; pass --context explicitly") from None
+    context = result.stdout.decode().strip()
+    if not context:
+        raise ValueError("kubectl has no current context; select one or pass --context explicitly")
+    return context
+
+
 def local_directory(args):
     directory = args.state_dir.expanduser().resolve()
     if directory == ROOT or (ROOT in directory.parents and ROOT / ".local" not in (directory, *directory.parents)):
@@ -270,20 +322,27 @@ def prepare(args):
     limactl = shutil.which(args.limactl or "limactl")
     if not limactl or not shutil.which("openssl"):
         raise ValueError("Preparation requires limactl and openssl")
-    if profile["host_os"] == "linux" and not args.api_url:
-        raise ValueError("Linux preparation requires --api-url set to an HTTPS address reachable from the Platform Pods")
     if profile["host_os"] == "linux" and not shutil.which("systemctl"):
         raise ValueError("Linux helper service management requires systemctl")
+    context_name = args.context or (
+        kubernetes_current_context() if profile["host_os"] == "linux" else "k3d-host-cluster"
+    )
+    if args.api_url:
+        api_url = endpoint(args.api_url)
+    elif profile["host_os"] == "linux":
+        api_url = discover_api_url(context_name, args.port)
+    else:
+        api_url = endpoint(f"https://host.docker.internal:{args.port}")
     config = {
         "listen_host": args.listen_host, "port": args.port, "max_nodes": args.max_nodes,
         "worker_size": {"cpus": args.cpus, "memory_gib": args.memory_gib, "disk_gib": args.disk_gib},
         "state_dir": str(directory / "nodes"), "limactl": str(Path(limactl).resolve()),
         "token_file": str(directory / "api-token"), "cert_file": str(directory / "server.crt"),
         "key_file": str(directory / "server.key"), "platform_hosts": [hostname],
-        "api_url": endpoint(args.api_url or f"https://host.docker.internal:{args.port}"),
+        "api_url": api_url,
         "platform_profile": profile["id"],
         "pool_nodes": pool_nodes, "pod_cidr": args.pod_cidr, "service_cidr": args.service_cidr,
-        "platform": {"context": args.context or "k3d-host-cluster", "namespace": namespace,
+        "platform": {"context": context_name, "namespace": namespace,
                      "deployment": name(args.deployment), "provider": provider,
                      "template": name(args.template_name), "chart_version": args.chart_version},
         "service_label": "com.github.juanroldan1989." + provider,
@@ -471,8 +530,16 @@ def check(args):
     shell = 'set -e; ca_file=$(mktemp); trap \'rm -f "$ca_file"\' EXIT; printf %s ' + ca + ' | base64 -d > "$ca_file"; curl --silent --show-error --fail --cacert "$ca_file" --config -'
     token = Path(config["token_file"]).read_text().strip()
     curl_config = 'url = ' + json.dumps(config["api_url"] + "/healthz") + '\nuser = ' + json.dumps("platform:" + token) + '\n'
-    result = run(kube(config, "exec", "-i", "deploy/" + config["platform"]["deployment"], "--", "sh", "-c", shell,
-                      namespace=config["platform"]["namespace"]), input=curl_config.encode())
+    try:
+        result = run(kube(config, "exec", "-i", "deploy/" + config["platform"]["deployment"], "--", "sh", "-c", shell,
+                          namespace=config["platform"]["namespace"]), input=curl_config.encode())
+    except RuntimeError:
+        platform = config["platform"]
+        raise RuntimeError(
+            "Platform connectivity probe failed from deployment " + platform["namespace"] + "/" + platform["deployment"] +
+            " in context " + platform["context"] + ". Verify kubectl access, the Pod's sh/curl/base64/mktemp tools, "
+            "network reachability to " + config["api_url"] + ", and trust of the prepared CA certificate."
+        ) from None
     if json.loads(result.stdout).get("config_id") != configuration_id(config):
         raise ValueError("Platform reached a different helper configuration")
     print("Platform-to-helper TLS and authentication passed.")

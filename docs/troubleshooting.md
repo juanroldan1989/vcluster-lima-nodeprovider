@@ -78,7 +78,7 @@ Preparation rejects configuration changes while ownership records remain. Preser
 ./setup.sh check
 ```
 
-Check host networking, the configured port, the certificate's subject alternative names and the macOS firewall. Platform must reach the prepared HTTPS endpoint from inside its deployment; a successful local health probe alone does not establish container-to-Mac connectivity.
+Check host networking, the configured port, the certificate's subject alternative names and the host firewall. Platform must reach the prepared HTTPS endpoint from inside its deployment; a successful local health probe alone does not establish container-to-host connectivity. Linux preparation auto-discovers a unique routable IPv4 node `InternalIP` from the selected Kubernetes context. For multi-node, remote or otherwise unusual layouts, override it with a DNS name or stable Ubuntu address using `--api-url`; for the normal non-host-networked Platform deployment, loopback addresses refer to the Pod itself rather than the Ubuntu host. The check error includes the context, Platform deployment and endpoint to help isolate kubectl access, missing Pod tools, route/firewall and CA-trust issues.
 
 The check requires `sh`, `curl`, `base64` and `mktemp` in the Platform deployment. Review the [connection settings](installation.md#connection-settings), including `--api-url` and `--listen-host`, for environments that differ from Docker Desktop.
 

@@ -4,16 +4,16 @@ This guide installs the provider into an existing vCluster Platform. It does not
 
 ## Experimental Linux support
 
-The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API also created a real worker, survived a helper restart with its ownership record intact, and deleted the worker. Platform NodeClaim registration, Platform-Pod-to-helper connectivity, guest registration connectivity, service persistence after logout, multi-worker networking and tenant autoscaling have not yet been validated; Linux is not yet a supported complete workflow.
+The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API also created a real worker, survived a helper restart with its ownership record intact, and deleted the worker. A QEMU `lima:user-v2` guest reached the host helper via `host.lima.internal`; Platform NodeClaim registration, Platform-Pod-to-helper connectivity, guest-to-Platform registration, service persistence after logout, multi-worker networking and tenant autoscaling remain unvalidated. Linux is not yet a supported complete workflow.
 
-Linux preparation requires an explicit helper URL reachable from Platform Pods and covered by the generated certificate. For example:
+On Linux, preparation uses the current kubectl context (or the context supplied with `--context`) and automatically discovers the helper URL from its node `InternalIP` when it exposes one unique routable IPv4 address. This is intended for the common single-node local cluster, where the helper and Platform run on the same host. The address is added to the generated certificate and used by the Platform connectivity check. The normal local setup therefore does not need `--api-url`:
 
 ```bash
-./setup.sh prepare --platform-host YOUR-PLATFORM-HOSTNAME \\
-  --api-url https://UBUNTU-VM-IP:18443 --max-nodes 2 --pool-nodes 2
+./setup.sh prepare --platform-host YOUR-PLATFORM-HOSTNAME \
+  --max-nodes 2 --pool-nodes 2
 ```
 
-Replace `UBUNTU-VM-IP` with the Ubuntu VM's stable LAN address or use a DNS name reachable from Platform. Before preparing, confirm the user can read and write `/dev/kvm` and `qemu-system-x86_64` is on `PATH`. `./setup.sh start` installs and starts a systemd **user** service; `./setup.sh stop` stops it while preserving its unit and private state. For the helper to start when no user session is logged in, configure systemd lingering for the development account according to your Linux distribution's policy. Inspect service diagnostics with `systemctl --user status UNIT` and `journalctl --user -u UNIT`; the generated unit name is reported in the start error and is stored in private configuration.
+Automatic discovery uses the selected host Kubernetes context and requires `kubectl` access to its Node objects. If no unique routable IPv4 `InternalIP` is available (for example, in a multi-node or remote cluster), pass `--api-url https://REACHABLE-HELPER-HOST:18443` explicitly. In all cases, run `./setup.sh check`: it tests that Platform Pods can resolve and reach the selected address, trust the generated certificate and authenticate. Discovery picks a candidate address; it does not assume every cluster network can route to it. Before preparing, confirm the user can read and write `/dev/kvm` and `qemu-system-x86_64` is on `PATH`. `./setup.sh start` installs and starts a systemd **user** service; `./setup.sh stop` stops it while preserving its unit and private state. For the helper to start when no user session is logged in, configure systemd lingering for the development account according to your Linux distribution's policy. Inspect service diagnostics with `systemctl --user status UNIT` and `journalctl --user -u UNIT`; the generated unit name is reported in the start error and is stored in private configuration.
 
 For foreground debugging instead of service management, run `python3 -m helper.server --config .local/config.json` from the repository root and stop it with Ctrl+C. Keep the terminal open while testing; do not start a second helper against the same state directory.
 
@@ -23,7 +23,7 @@ Use the Linux path only for implementation testing until the networking and live
 
 - Python 3.11 or newer, OpenSSL and Lima installed on the Mac.
 - `limactl` available in `PATH`, or an explicit `--limactl` path.
-- A running host Kubernetes cluster reachable with `kubectl`; the default context is `k3d-host-cluster`.
+- A running host Kubernetes cluster reachable with `kubectl`; macOS defaults to `k3d-host-cluster`, while Linux uses the current kubectl context unless `--context` is supplied.
 - vCluster Platform with Auto Nodes and Terraform NodeProvider features available under your upstream license or trial. This project does not grant those entitlements.
 - Platform administrator access to create NodeProviders, tenant templates and credential Secrets.
 - The vCluster CLI logged into Platform, with permission to create and delete tenants in your chosen project. That project must allow the template ID you install.
@@ -115,7 +115,7 @@ For another context, namespace or deployment, use:
 
 Place the global `--context` and `--namespace` options **before** `prepare`. Subsequent commands use the saved values and do not change your current kubeconfig context.
 
-Linux preparation requires `--api-url` to name an HTTPS endpoint reachable from Platform Pods; it does not default to `host.docker.internal`. Other host environments must provide a reachable HTTPS endpoint with `--api-url` and an appropriate `--listen-host` address. The helper endpoint connects Platform to the host; `--platform-host` configures guest registration connectivity.
+Linux preparation discovers an endpoint from the selected Kubernetes node address when possible; `--api-url` overrides discovery for multi-node, remote or otherwise unusual network layouts. Linux never defaults to Docker Desktop's `host.docker.internal`. Other host environments must provide a reachable HTTPS endpoint with `--api-url` and an appropriate `--listen-host` address. The helper endpoint connects Platform to the host; `--platform-host` configures guest registration connectivity.
 
 If you choose a private directory with the global `--state-dir` option, repeat that option on every command. Paths inside the repository must be under `.local/`; paths outside the repository are also accepted.
 
