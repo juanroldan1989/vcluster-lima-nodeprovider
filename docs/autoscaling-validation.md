@@ -76,7 +76,7 @@ Linux `prepare` used the current kubectl context and discovered the unique IPv4 
 5. Restarted the systemd helper while the remaining worker was live. After setting the generated unit to `KillMode=process`, the QEMU VM stayed Running, its Platform NodeClaim stayed Available, the helper retained its ownership record, and the tenant node remained Ready.
 6. Deleted `linux-smoke` through the Platform CLI. Platform removed the final NodeClaim; the helper removed the final ownership record and Lima VM. `limactl list` reported no remaining instances, while the provider and helper stayed available.
 
-**Scope and remaining checks:** This validates a fresh local Linux Platform deployment, one/two-worker scale-up, cross-worker networking, empty-worker scale-down, helper restart recovery and tenant teardown. It does not validate macOS regression CI, Linux service persistence across logout/reboot, multiple tenants sharing capacity, or other Ubuntu/K3s/Lima/QEMU versions. The temporary tenant and both worker VMs were fully removed after testing.
+**Scope and remaining checks:** This section validates a fresh local Linux Platform deployment, one/two-worker scale-up, cross-worker networking, empty-worker scale-down, helper restart recovery and tenant teardown. Cross-tenant shared-capacity behavior is covered in the following section. A live MacBook/VZ regression, Linux service persistence across logout/reboot and other Ubuntu/K3s/Lima/QEMU versions remain unvalidated. The temporary tenant and both worker VMs were fully removed after this test.
 
 ## Linux cross-tenant shared-capacity check
 
