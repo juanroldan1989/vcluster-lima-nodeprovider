@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 The vcluster-lima-nodeprovider contributors
-"""Authenticated local-lab VM API. Runs as the macOS user who owns Lima."""
+"""Authenticated local-lab VM API. Runs as the host user who owns Lima."""
 import argparse
 import base64
 import hmac

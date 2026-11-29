@@ -208,7 +208,7 @@ Inspect managed ownership records and all `vclima-*` VMs in the selected Lima in
 
 Unrecorded VMs with that prefix consume capacity but are not automatically adopted or deleted. Retry the managed operation through Platform or delete the owning tenant. Do not erase ownership files while resources remain.
 
-Review the [capacity budgets](installation.md#understand-the-capacity-budgets) before raising limits. Host-resource budgeting is manual; increasing a cap does not establish that the Mac has enough resources.
+Review the [capacity budgets](installation.md#understand-the-capacity-budgets) before raising limits. Host-resource budgeting is manual; increasing a cap does not establish that the host has enough resources.
 
 ## A command or terminal was interrupted
 

@@ -2,7 +2,7 @@
 
 Run an nginx Deployment in the `lima-demo-a` vCluster tenant and observe it provision and retire its Lima workers as demand changes.
 
-The same provisioning and removal lifecycle applies as you add more tenants. Each tenant has its own control plane and private workers, while all tenants using this installation share the NodeProvider and Mac helper capacity limits. More tenants do not increase that shared capacity: worker creation remains subject to each tenant pool's limits, the available NodeProvider slots and the CPU, memory and disk resources of the machine running this local lab, including vCluster Platform.
+The same provisioning and removal lifecycle applies as you add more tenants. Each tenant has its own control plane and private workers, while all tenants using this installation share the NodeProvider and helper capacity limits. More tenants do not increase that shared capacity: worker creation remains subject to each tenant pool's limits, the available NodeProvider slots and the CPU, memory and disk resources of the machine running this local lab, including vCluster Platform. The screenshots and capture metadata below are historical macOS examples; the separate [Linux Ubuntu/QEMU acceptance record](../../docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) documents the live Ubuntu run.
 
 This is a live lab: the commands create a real tenant and VMs. Read the [installation prerequisites](../../docs/installation.md#prerequisites) first. Run commands from the repository root.
 
@@ -67,11 +67,11 @@ The commands below use these names. Substitute your own host context, project or
 | --- | --- | --- |
 | Tenant pool | `limits.nodes: "2"`, `cpu: "2"`, `memory: 4Gi` | Each tenant can request two 1 CPU / 2Gi workers. These are aggregate worker capacities, before Kubernetes overhead. |
 | NodeProvider | Node type `maxCapacity: 4` | Platform's shared capacity setting for this node type across tenants. This provider exposes one worker shape. |
-| Mac helper | `max_nodes: 4` | The helper checks its ownership reservations and all `vclima-*` VMs in its Lima inventory before accepting another VM. |
+| Host helper | `max_nodes: 4` | The helper checks its ownership reservations and all `vclima-*` VMs in its Lima inventory before accepting another VM. |
 
 `--max-nodes` configures both the NodeProvider and helper. `--pool-nodes` generates the per-tenant node, CPU and memory limits. This tenant can therefore request at most two workers within the four shared provider slots. Other tenants using this installation consume the remaining shared slots; the limit is not a reservation for each tenant.
 
-This example uses at most **2 CPUs / 4Gi RAM / two 30Gi virtual disks** for its workers. The full shared budget of four workers represents **4 CPUs / 8Gi RAM / four 30Gi virtual disks**. This does not reserve host resources or account for Docker, macOS and unrelated VMs. The helper excludes unrelated VM names from its count; choose a budget your Mac can support. Use one helper for the shared budget.
+This example uses at most **2 CPUs / 4Gi RAM / two 30Gi virtual disks** for its workers. The full shared budget of four workers represents **4 CPUs / 8Gi RAM / four 30Gi virtual disks**. This does not reserve host resources or account for Kubernetes, Platform and unrelated processes/VMs. The helper excludes unrelated VM names from its count; choose a budget your host can support. Use one helper for the shared budget.
 
 ## 2. Create the tenant
 

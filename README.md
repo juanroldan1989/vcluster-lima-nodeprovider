@@ -4,7 +4,7 @@
 
 # Lima NodeProvider for vCluster
 
-A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS, with experimental Linux x86_64 support.
+A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS and experimentally on Linux x86_64.
 
 [![test](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml)
 [![acceptance: planned](https://img.shields.io/badge/acceptance-planned-lightgrey)](ROADMAP.md)
@@ -17,7 +17,7 @@ A community Lima NodeProvider for vCluster Platform that dynamically provisions 
 
 ## 📌 Project status
 
-**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The macOS Apple Silicon/VZ path has prior live validation. Experimental Ubuntu 24.04 x86_64/QEMU/KVM validation has now passed a local Platform-Pod connectivity check, one-to-two-worker nginx scale-up, cross-worker Pod networking, empty-worker scale-down, helper restart recovery and managed tenant teardown. macOS regression CI, service persistence after Linux logout/reboot and other Linux version combinations remain open. See the [Linux autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) and [roadmap](ROADMAP.md). There is no packaged release yet.
+**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The macOS Apple Silicon/VZ path has prior live validation. Experimental Ubuntu 24.04 x86_64/QEMU/KVM validation has passed Platform-Pod connectivity, single-tenant autoscaling, cross-worker networking, helper restart recovery, managed tenant teardown, and a two-tenant shared-capacity/slot-reuse check. A macOS offline regression job is configured but still needs a successful CI run; Linux service persistence across logout/reboot and other Linux version combinations remain open. See the [Linux autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) and [roadmap](ROADMAP.md). There is no packaged release yet.
 
 Live validation scaled a tenant from one to two managed VMs, then returned to one as application demand fell. Tenant deletion removed its remaining VM and ownership record. The [tenant autoscaling example](examples/autoscaling/README.md) provides the workload, shared capacity budget, observation commands and managed teardown instructions. See the [worker validation record](docs/installation.md#validation-record), [autoscaling validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining release work.
 
@@ -140,7 +140,7 @@ https://github.com/user-attachments/assets/342ef4c5-8286-4644-b2a3-942f51c8a2b0
 
 ### Scale a workload and watch workers join
 
-Start with one Ready nginx replica, request two replicas through the CLI and watch Auto Nodes provision a second Lima worker in Platform. Both replicas finish Ready on separate workers.
+Start with one Ready `nginx` replica, request two replicas through launching a `nginx` Deployment (through CLI or vCluster UI) and watch Auto Nodes provision a second Lima worker in Platform. Both replicas finish Ready on separate workers.
 
 https://github.com/user-attachments/assets/ca66eb5f-962a-4839-83c1-bc01e5a6e303
 

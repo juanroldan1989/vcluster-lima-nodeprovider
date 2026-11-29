@@ -30,6 +30,24 @@ jobs:
       - name: Exercise helper without VMs
         run: python3 -m unittest discover -s tests -v
 
+  macos-regression:
+    name: macOS offline regression
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Exercise shared lifecycle and macOS profile regressions without VMs
+        run: python3 -m unittest discover -s tests -v
+      - name: Check source and documentation
+        run: python3 scripts/check_repository.py
+
   platform-integration:
     name: OpenTofu and HTTPS with fake Lima
     runs-on: ubuntu-latest

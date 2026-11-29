@@ -78,6 +78,14 @@ Linux `prepare` used the current kubectl context and discovered the unique IPv4 
 
 **Scope and remaining checks:** This validates a fresh local Linux Platform deployment, one/two-worker scale-up, cross-worker networking, empty-worker scale-down, helper restart recovery and tenant teardown. It does not validate macOS regression CI, Linux service persistence across logout/reboot, multiple tenants sharing capacity, or other Ubuntu/K3s/Lima/QEMU versions. The temporary tenant and both worker VMs were fully removed after testing.
 
+## Linux cross-tenant shared-capacity check
+
+**Test date:** 2026-11-29. **Result: passed for the configured two-worker shared limit.**
+
+The provider and helper both had a shared cap of two; each tenant pool also allowed two workers. Created `linux-shared-a` and `linux-shared-b` in the Default project. Each received one Ready worker, producing exactly two Available Platform NodeClaims, two helper ownership records and two Running QEMU VMs. Deleted `linux-shared-a` through Platform: its claim, record and exact VM disappeared while `linux-shared-b` remained Ready and owned its worker. Created `linux-shared-c` afterward; it used the released capacity slot and also received a Ready worker, again bringing the shared inventory to exactly two. Deleted both remaining tenants through Platform and confirmed no claims, ownership records or Lima instances remained.
+
+This verifies the shared-capacity and cleanup/reuse contract across separate tenants on the tested Linux profile. It does not exercise a third concurrent tenant being denied while both slots are occupied, nor macOS cross-tenant regression. Systemd persistence across logout/reboot and other compatibility combinations remain open.
+
 ## Screenshot references
 
 The [illustrated walkthrough](../examples/autoscaling/README.md) follows lima-demo-a through creation, provisioning, scale-up, scale-down and teardown. Its [capture metadata](../examples/autoscaling/README.md#screenshot-capture-metadata) lists the tested versions and worker configuration.

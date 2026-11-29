@@ -52,7 +52,7 @@ The example payload is the base64 encoding of a synthetic shell script that runs
 
 `ready: true` in a request means the caller requires completed bootstrap. In a stored record it means the registration command exited successfully. It does not prove that Kubernetes has marked the worker Ready. HTTP create/update responses wait synchronously for provisioning to finish.
 
-The default worker shape is **1 CPU / 2Gi RAM / 30Gi disk**, Ubuntu 22.04 ARM64, using Lima's VZ backend and shared `user-v2` networking. Host directory mounts are disabled. Configure `worker_size` or use the setup sizing flags to choose another shape. All requests must match the configured shape; changing an existing record's identity or sizing is rejected.
+The setup defaults to **1 CPU / 2Gi RAM / 30Gi disk** and Ubuntu 22.04 guests. The saved host profile selects VZ/ARM64 on Apple Silicon or QEMU/x86_64 on the validated Linux profile; older manually written configs without a profile retain the legacy macOS ARM64 behavior. Both use Lima's shared `user-v2` networking. Host directory mounts are disabled. Configure `worker_size` or use the setup sizing flags to choose another shape. All requests must match the configured shape; changing an existing record's identity or sizing is rejected.
 
 | Status | Meaning |
 | --- | --- |

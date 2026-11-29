@@ -52,7 +52,7 @@ python3 -m unittest discover -s tests -v
 python3 scripts/check_repository.py
 ```
 
-The suite uses a fake executable and mocked guest operations. It requires no Lima installation, Platform access or external Python packages. The test workflow runs this suite on Python 3.11 through 3.14; a configured workflow is not evidence that a remote run has passed. See [local helper validation](docs/local-helper.md#try-the-offline-workflow) for the boundaries of these checks.
+The suite uses a fake executable and mocked guest operations. It requires no Lima installation, Platform access or external Python packages. The test workflow runs this suite on Python 3.11 through 3.14 on Linux and on Python 3.13 on a macOS runner; a configured workflow is not evidence that a remote run has passed. See [local helper validation](docs/local-helper.md#try-the-offline-workflow) for the boundaries of these checks.
 
 ## Testing the OpenTofu integration
 
@@ -80,9 +80,19 @@ python3 -m venv .venv
 
 Ruff checks Python errors and unused code. The repository checker validates syntax, local Markdown links, image references and basic formatting. Bandit scans `helper/` for medium- and high-severity findings; tests are outside that runtime scan. Static scanning does not validate the whole trust model or replace review of the trusted guest bootstrap boundary.
 
-Separate [test](.github/workflows/test.yml), [lint](.github/workflows/lint.yml) and [security](.github/workflows/security.yml) workflows run on pull requests, pushes to `main` and manual dispatch. They do not provision VMs or use Platform credentials. Automated acceptance testing of real workers remains planned; the opt-in manual workflow is documented below. See the [roadmap](ROADMAP.md) for release work.
+Separate [test](.github/workflows/test.yml), [lint](.github/workflows/lint.yml) and [security](.github/workflows/security.yml) workflows run on pull requests, pushes to `main` and manual dispatch. Offline CI does not provision VMs or use Platform credentials. The test workflow runs the offline suite on Ubuntu across Python 3.11–3.14 and on `macos-latest` with Python 3.13. Use the explicitly opt-in Linux smoke test below for real QEMU/KVM worker lifecycle coverage, and the live [autoscaling validation record](docs/autoscaling-validation.md) for Platform acceptance. See the [roadmap](ROADMAP.md) for remaining release work.
 
 The README's workflow badges follow [GitHub's status badge format](https://docs.github.com/en/actions/how-tos/monitor-workflows/add-a-status-badge). Each badge links to this repository's corresponding workflow and displays the result for `main`. Adding a badge does not create a check or make it pass; a workflow must run on GitHub first. The gray acceptance badge links to the roadmap and does not claim a successful run.
+
+### Opt-in Linux QEMU/KVM worker smoke test
+
+On a Linux x86_64 host with Lima, `qemu-system-x86_64`, `/dev/kvm` and read/write KVM access, run this from the repository root:
+
+```bash
+python3 tests/acceptance_linux_lima.py --confirm-real-vm
+```
+
+This explicitly confirmed test creates one real 1-CPU / 2-GiB / 30-GiB QEMU worker, runs a harmless shell bootstrap, verifies the guest reports x86_64, then deletes the VM and ownership record. It does not contact Platform or create a tenant. Ownership is stored under ignored `.local/acceptance/linux-x86_64-qemu/`; its isolated Lima inventory and cached image are stored in `~/.lima-vcluster-lima-acceptance/` to keep Unix socket paths short. If interrupted, inspect both locations before retrying; do not remove ownership state while a VM remains. The test refuses to start when prior records or Lima instances exist. This smoke test is separate from the live Platform autoscaling validation in [docs/autoscaling-validation.md](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance).
 
 ## Validating the autoscaling example
 
