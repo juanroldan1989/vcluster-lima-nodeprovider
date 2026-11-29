@@ -34,6 +34,10 @@ class SetupTests(unittest.TestCase):
         profile_patch = patch.object(manage, "resolve_profile", return_value=profile_for_id("macos-arm64-vz"))
         self.resolve_profile = profile_patch.start()
         self.addCleanup(profile_patch.stop)
+        self.systemd_dir = self.directory / "systemd-user"
+        systemd_dir_patch = patch.object(manage, "systemd_user_directory", return_value=self.systemd_dir)
+        systemd_dir_patch.start()
+        self.addCleanup(systemd_dir_patch.stop)
 
     def prepare(self):
         with patch("builtins.print"):
@@ -82,6 +86,15 @@ class SetupTests(unittest.TestCase):
         self.assertIn("kubernetes.io/arch: amd64", provider)
         self.assertNotIn("kubernetes.io/arch: arm64", provider)
         self.assertFalse((self.directory / "launchagent.plist").exists())
+        unit = Path(config["systemd_unit_path"])
+        self.assertTrue(unit.is_file())
+        self.assertEqual(stat.S_IMODE(unit.stat().st_mode), 0o600)
+        contents = unit.read_text()
+        self.assertIn("# vcluster-lima-helper-id: " + manage.helper_id(self.directory), contents)
+        self.assertIn('"-m" "helper.server" "--config"', contents)
+        self.assertIn('Environment="PATH=', contents)
+        self.assertIn("UMask=0077", contents)
+        self.assertIn("StandardOutput=append:", contents)
 
     def test_linux_profile_rejects_docker_desktop_default_endpoint(self):
         self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
@@ -121,6 +134,42 @@ class SetupTests(unittest.TestCase):
         alias = Path(self.temp.name) / "alias"
         alias.symlink_to(self.directory, target_is_directory=True)
         self.assertEqual(manage.helper_id(alias), manage.helper_id(self.directory))
+
+    def test_systemd_unit_removal_is_scoped_to_its_installation(self):
+        unit_dir = self.directory / "systemd-user"
+        unit = "vcluster-lima-nodeprovider-test.service"
+        path = unit_dir / unit
+        state = self.directory / "nodes"
+        config = {"platform_profile": "linux-x86_64-qemu", "systemd_unit": unit,
+                  "systemd_unit_path": str(path), "state_dir": str(state)}
+        unit_dir.mkdir(parents=True)
+        path.write_text("# vcluster-lima-helper-id: " + manage.helper_id(self.directory) + "\n")
+        with patch.object(manage, "systemd_user_directory", return_value=unit_dir), \
+             patch.object(manage, "run") as command:
+            manage.remove_systemd_service(config)
+        self.assertFalse(path.exists())
+        self.assertEqual(command.call_args_list[0].args[0],
+                         ["systemctl", "--user", "disable", "--now", unit])
+        self.assertEqual(command.call_args_list[1].args[0], ["systemctl", "--user", "daemon-reload"])
+
+    def test_systemd_unit_removal_refuses_unowned_file(self):
+        unit_dir = self.directory / "systemd-user"
+        unit = "vcluster-lima-nodeprovider-test.service"
+        path = unit_dir / unit
+        unit_dir.mkdir(parents=True)
+        path.write_text("# another installation\n")
+        config = {"platform_profile": "linux-x86_64-qemu", "systemd_unit": unit,
+                  "systemd_unit_path": str(path), "state_dir": str(self.directory / "nodes")}
+        with patch.object(manage, "systemd_user_directory", return_value=unit_dir), \
+             patch.object(manage, "run") as command, \
+             self.assertRaisesRegex(ValueError, "not owned by this installation"):
+            manage.remove_systemd_service(config)
+        self.assertTrue(path.exists())
+        command.assert_not_called()
+
+    def test_systemd_path_escapes_spaces_and_unit_specifiers(self):
+        self.assertEqual(manage.systemd_path("/home/juan/lab files/100% ready"),
+                         "/home/juan/lab\\x20files/100%%\\x20ready")
 
     def test_endpoint_rejects_credentials_paths_and_http(self):
         for value in ("http://helper.test", "https://user:password@helper.test", "https://helper.test/path", "https://helper.test?token=secret"):

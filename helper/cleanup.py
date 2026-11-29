@@ -269,5 +269,6 @@ def run_teardown(args):
             raise RuntimeError('Provider resource cleanup timed out; helper and private configuration are preserved.')
         time.sleep(1)
     manage.stop(args)
+    manage.remove_systemd_service(config)
     purge_files(config, directory, selected)
     print('Teardown complete. Repeat prepare → start → check → deploy with the original default names.')

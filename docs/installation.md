@@ -1,6 +1,23 @@
 # Install the Lima NodeProvider
 
-This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. The integration targets a single trusted Mac running macOS on Apple Silicon, Lima's VZ backend and Ubuntu ARM64 guests.
+This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. The live-validated target remains a single trusted Mac running macOS on Apple Silicon, Lima's VZ backend and Ubuntu ARM64 guests. Linux x86_64/QEMU support is experimental; see [Linux support status](#experimental-linux-support) before using it.
+
+## Experimental Linux support
+
+The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API also created a real worker, survived a helper restart with its ownership record intact, and deleted the worker. Platform NodeClaim registration, Platform-Pod-to-helper connectivity, guest registration connectivity, service persistence after logout, multi-worker networking and tenant autoscaling have not yet been validated; Linux is not yet a supported complete workflow.
+
+Linux preparation requires an explicit helper URL reachable from Platform Pods and covered by the generated certificate. For example:
+
+```bash
+./setup.sh prepare --platform-host YOUR-PLATFORM-HOSTNAME \\
+  --api-url https://UBUNTU-VM-IP:18443 --max-nodes 2 --pool-nodes 2
+```
+
+Replace `UBUNTU-VM-IP` with the Ubuntu VM's stable LAN address or use a DNS name reachable from Platform. Before preparing, confirm the user can read and write `/dev/kvm` and `qemu-system-x86_64` is on `PATH`. `./setup.sh start` installs and starts a systemd **user** service; `./setup.sh stop` stops it while preserving its unit and private state. For the helper to start when no user session is logged in, configure systemd lingering for the development account according to your Linux distribution's policy. Inspect service diagnostics with `systemctl --user status UNIT` and `journalctl --user -u UNIT`; the generated unit name is reported in the start error and is stored in private configuration.
+
+For foreground debugging instead of service management, run `python3 -m helper.server --config .local/config.json` from the repository root and stop it with Ctrl+C. Keep the terminal open while testing; do not start a second helper against the same state directory.
+
+Use the Linux path only for implementation testing until the networking and live acceptance checks in [Phase 6](../ROADMAP.md#phase-6--linux-host-support) pass. Do not interpret the offline suite or a helper VM smoke test as evidence of Platform or autoscaling compatibility.
 
 ## Prerequisites
 
@@ -41,12 +58,12 @@ You can omit `--platform-host` when `~/.vcluster/config.json` contains exactly o
 
 This walkthrough uses four shared worker slots and allows up to two workers per tenant.
 
-This generates the following files under ignored `.local/`:
+This generates private configuration and manifests under ignored `.local/`, plus a host-specific service definition:
 
 - Helper configuration and a private API password.
 - A self-signed TLS certificate and key.
 - NodeProvider, credential Secret and tenant template manifests.
-- A macOS LaunchAgent definition.
+- A macOS LaunchAgent definition, or a Linux systemd user unit under the user's systemd configuration directory.
 
 Preparation does not create a tenant or VM.
 
@@ -57,7 +74,7 @@ Preparation does not create a tenant or VM.
 ./setup.sh check
 ```
 
-`start` registers the helper with your macOS user launchd service and waits for authenticated health. The service keeps running after the terminal closes; keep the repository and private directory at their prepared paths.
+`start` registers the helper with the host's user service manager (launchd on macOS, systemd on Linux) and waits for authenticated health. The service keeps running after the terminal closes; keep the repository and private directory at their prepared paths. Linux service persistence across logout/reboot may require systemd lingering for the development account.
 
 `check` verifies authenticated TLS both locally and from the Platform deployment. Both connections must succeed before deployment.
 
@@ -78,7 +95,7 @@ Preparation does not create a tenant or VM.
 
 ### Connection settings
 
-The default configuration assumes Docker Desktop networking:
+The default macOS configuration assumes Docker Desktop networking:
 
 | Setting | Default | Override during preparation |
 | --- | --- | --- |
@@ -98,7 +115,7 @@ For another context, namespace or deployment, use:
 
 Place the global `--context` and `--namespace` options **before** `prepare`. Subsequent commands use the saved values and do not change your current kubeconfig context.
 
-Other host environments must provide a reachable HTTPS endpoint with `--api-url` and an appropriate `--listen-host` address. The helper endpoint connects Platform to the Mac; `--platform-host` configures guest registration connectivity.
+Linux preparation requires `--api-url` to name an HTTPS endpoint reachable from Platform Pods; it does not default to `host.docker.internal`. Other host environments must provide a reachable HTTPS endpoint with `--api-url` and an appropriate `--listen-host` address. The helper endpoint connects Platform to the host; `--platform-host` configures guest registration connectivity.
 
 If you choose a private directory with the global `--state-dir` option, repeat that option on every command. Paths inside the repository must be under `.local/`; paths outside the repository are also accepted.
 
@@ -284,7 +301,7 @@ For a complete tenant autoscaling exercise with a workload, shared capacity cont
 | `node.tf`, `node-provider.yaml` | Rendered module and provider; contain the public CA and endpoint, without the password. |
 | `credentials.json` | Credential Secret manifest containing the password; keep private. |
 | `tenant-template.yaml` | Rendered private-node template and aggregate pool limits. |
-| `launchagent.plist`, `helper.log`, `helper.err` | macOS service definition and private logs. |
+| `launchagent.plist`, `helper.log`, `helper.err` | macOS service definition and private logs; Linux uses a systemd user unit in the user's systemd configuration directory and writes helper logs under the private directory. |
 | `nodes/*.json` | Durable ownership records needed for retries and safe deletion. |
 
 The private directory uses mode `0700`; generated configuration, token, key and manifests use `0600`. The public certificate is pinned in the module. The helper requires authenticated TLS for every endpoint. Its default listener accepts connections on all Mac interfaces so Platform can reach it; restrict access to your trusted lab network. This is not a public multi-user service.

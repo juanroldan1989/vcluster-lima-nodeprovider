@@ -51,6 +51,64 @@ def write_private(path, content):
         stream.write(content)
 
 
+def systemd_user_directory():
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")).expanduser()
+    return config_home / "systemd" / "user"
+
+
+def systemd_quote(value):
+    value = str(value)
+    if "\n" in value or "\r" in value:
+        raise ValueError("Systemd unit arguments cannot contain newlines")
+    value = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+    return '"' + value + '"'
+
+
+def systemd_path(value):
+    value = str(value)
+    if "\n" in value or "\r" in value:
+        raise ValueError("Systemd unit paths cannot contain newlines")
+    return (value.replace("%", "%%").replace("\\", "\\x5c").replace(" ", "\\x20")
+            .replace("\t", "\\x09").replace('"', "\\x22").replace("'", "\\x27"))
+
+
+def systemd_unit_contents(config, directory):
+    marker = "# vcluster-lima-helper-id: " + helper_id(directory)
+    command = [sys.executable, "-m", "helper.server", "--config", str(directory / "config.json")]
+    return "\n".join((
+        marker,
+        "[Unit]",
+        "Description=vCluster Lima NodeProvider helper",
+        "After=network.target",
+        "",
+        "[Service]",
+        "Type=simple",
+        "WorkingDirectory=" + systemd_path(ROOT),
+        "Environment=" + systemd_quote("PATH=" + os.environ.get("PATH", "")),
+        "ExecStart=" + " ".join(systemd_quote(part) for part in command),
+        "Restart=on-failure",
+        "RestartSec=2",
+        "UMask=0077",
+        "StandardOutput=append:" + systemd_path(directory / "helper.log"),
+        "StandardError=append:" + systemd_path(directory / "helper.err"),
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+        "",
+    ))
+
+
+def write_systemd_unit(config, directory):
+    path = Path(config["systemd_unit_path"])
+    marker = "# vcluster-lima-helper-id: " + helper_id(directory)
+    if path.is_symlink():
+        raise ValueError("Refusing to overwrite a symlink at the generated systemd unit path")
+    if path.exists() and marker not in path.read_text():
+        raise ValueError("Refusing to overwrite an existing systemd unit not owned by this installation")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_private(path, systemd_unit_contents(config, directory))
+
+
 def platform_hostname(path=None):
     path = path or Path.home() / ".vcluster/config.json"
     if not path.exists():
@@ -214,6 +272,8 @@ def prepare(args):
         raise ValueError("Preparation requires limactl and openssl")
     if profile["host_os"] == "linux" and not args.api_url:
         raise ValueError("Linux preparation requires --api-url set to an HTTPS address reachable from the Platform Pods")
+    if profile["host_os"] == "linux" and not shutil.which("systemctl"):
+        raise ValueError("Linux helper service management requires systemctl")
     config = {
         "listen_host": args.listen_host, "port": args.port, "max_nodes": args.max_nodes,
         "worker_size": {"cpus": args.cpus, "memory_gib": args.memory_gib, "disk_gib": args.disk_gib},
@@ -228,6 +288,9 @@ def prepare(args):
                      "template": name(args.template_name), "chart_version": args.chart_version},
         "service_label": "com.github.juanroldan1989." + provider,
     }
+    if profile["host_os"] == "linux":
+        config["systemd_unit"] = "vcluster-lima-nodeprovider-" + helper_id(directory) + ".service"
+        config["systemd_unit_path"] = str(systemd_user_directory() / config["systemd_unit"])
     if args.lima_home:
         config["lima_home"] = str(args.lima_home.expanduser().resolve())
     if list((directory / "nodes").glob("*.json")) and (directory / "config.json").exists():
@@ -269,6 +332,8 @@ def prepare(args):
                  "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
                  "StandardOutPath": str(directory / "helper.log"), "StandardErrorPath": str(directory / "helper.err")}
         write_private(directory / "launchagent.plist", plistlib.dumps(plist).decode())
+    else:
+        write_systemd_unit(config, directory)
     print("Prepared private files under", directory)
     print(f"Provider: {provider}; host profile: {profile['id']}; worker: {args.cpus} CPU / {args.memory_gib}Gi; shared cap: {args.max_nodes}; pool cap: {pool_nodes}")
 
@@ -304,9 +369,12 @@ def health(config):
 
 
 def service_domain(config):
-    if sys.platform != "darwin":
-        raise ValueError("Helper service commands require macOS; use python3 -m helper.server for foreground testing")
-    return "gui/" + str(os.getuid()) + "/" + config["service_label"]
+    profile = profile_for_id(config.get("platform_profile"))
+    if profile["host_os"] == "macos":
+        return "gui/" + str(os.getuid()) + "/" + config["service_label"]
+    if profile["host_os"] == "linux" and config.get("systemd_unit"):
+        return config["systemd_unit"]
+    raise ValueError("No helper service is configured for this host profile")
 
 
 def port_in_use(config):
@@ -324,8 +392,13 @@ def port_in_use(config):
 
 def start(args):
     config = configuration(args)
+    profile = profile_for_id(config.get("platform_profile"))
     domain = service_domain(config)
-    existing = subprocess.run(["launchctl", "print", domain], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if profile["host_os"] == "macos":
+        existing = subprocess.run(["launchctl", "print", domain], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        existing = subprocess.run(["systemctl", "--user", "is-active", "--quiet", domain],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     conflict = (
         f"TCP port {config['port']} is already in use; its listener does not match this helper's "
         "prepared TLS, credentials or configuration. "
@@ -339,14 +412,26 @@ def start(args):
         except (OSError, ValueError, http.client.HTTPException):
             raise RuntimeError(conflict) from None
         if existing.returncode:
+            manager = "launchd service" if profile["host_os"] == "macos" else "systemd user service"
             raise RuntimeError(
-                f"TCP port {config['port']} already serves this helper outside its launchd service; "
+                f"TCP port {config['port']} already serves this helper outside its {manager}; "
                 "stop that foreground process before starting the service."
             )
         print("Helper health:", status)
         return
     if existing.returncode:
-        run(["launchctl", "bootstrap", domain.rsplit("/", 1)[0], str(local_directory(args) / "launchagent.plist")])
+        if profile["host_os"] == "macos":
+            run(["launchctl", "bootstrap", domain.rsplit("/", 1)[0], str(local_directory(args) / "launchagent.plist")])
+        else:
+            try:
+                run(["systemctl", "--user", "daemon-reload"])
+                run(["systemctl", "--user", "enable", "--now", domain])
+            except RuntimeError:
+                raise RuntimeError(
+                    "Could not start the Linux systemd user service. Verify that the systemd user manager is active; "
+                    "inspect it with systemctl --user status " + domain + " and journalctl --user -u " + domain + ". "
+                    "For operation after logout/reboot, enable user lingering with an administrator."
+                ) from None
     print(f"Waiting for helper startup (up to {STARTUP_TIMEOUT}s)...")
     deadline = time.monotonic() + STARTUP_TIMEOUT
     while True:
@@ -567,7 +652,27 @@ def stop(args):
     config = configuration(args)
     if list(Path(config["state_dir"]).glob("*.json")):
         raise ValueError("Managed nodes remain; deprovision them before stopping the helper")
+    profile = profile_for_id(config.get("platform_profile"))
     domain = service_domain(config)
+    if profile["host_os"] == "linux":
+        existing = subprocess.run(["systemctl", "--user", "is-active", "--quiet", domain],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if existing.returncode == 0:
+            run(["systemctl", "--user", "stop", domain])
+            deadline = time.monotonic() + STARTUP_TIMEOUT
+            while True:
+                active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", domain],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if active.returncode != 0:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError(
+                        "Helper service stop requested, but systemd still reports it active; inspect its private logs."
+                    )
+                time.sleep(min(0.1, remaining))
+        print("Helper stopped; private credentials and state directory preserved.")
+        return
     existing = subprocess.run(["launchctl", "print", domain], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     if existing.returncode == 0:
         process = re.search(rb"^\s*pid = ([0-9]+)\s*$", existing.stdout, re.M)
@@ -588,6 +693,26 @@ def stop(args):
                     )
                 time.sleep(min(0.1, remaining))
     print("Helper stopped; private credentials and state directory preserved.")
+
+
+def remove_systemd_service(config):
+    profile = profile_for_id(config.get("platform_profile"))
+    if profile["host_os"] != "linux":
+        return
+    unit = service_domain(config)
+    path = Path(config.get("systemd_unit_path", ""))
+    expected_directory = systemd_user_directory().resolve()
+    if path.name != unit or path.parent.resolve() != expected_directory:
+        raise ValueError("Refusing to remove a systemd unit outside this user's unit directory")
+    if path.is_symlink():
+        raise ValueError("Refusing to remove a symlink at the generated systemd unit path")
+    if path.exists():
+        marker = "# vcluster-lima-helper-id: " + helper_id(Path(config["state_dir"]).parent)
+        if marker not in path.read_text():
+            raise ValueError("Refusing to remove a systemd unit not owned by this installation")
+    run(["systemctl", "--user", "disable", "--now", unit])
+    path.unlink(missing_ok=True)
+    run(["systemctl", "--user", "daemon-reload"])
 
 
 def teardown(args):

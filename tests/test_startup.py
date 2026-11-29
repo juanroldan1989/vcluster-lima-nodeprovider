@@ -3,6 +3,7 @@
 import errno
 from pathlib import Path
 import ssl
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -93,6 +94,69 @@ class StartupTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'TCP port 18443 is already in use'):
             manage.start(self.args)
         self.command.assert_called_once()
+
+
+class SystemdStartupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.args = SimpleNamespace(state_dir=Path(self.temp.name) / "private")
+        self.config = {
+            "listen_host": "0.0.0.0", "port": 18443,
+            "platform_profile": "linux-x86_64-qemu",
+            "systemd_unit": "vcluster-lima-nodeprovider-test.service",
+            "state_dir": str(self.args.state_dir / "nodes"),
+        }
+        patcher = patch.object(manage, "configuration", return_value=self.config)
+        self.configuration = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(manage, "port_in_use", return_value=False)
+        self.port_in_use = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(manage, "health", return_value={"status": "ok"})
+        self.health = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(manage.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout=b""))
+        self.lookup = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch.object(manage, "run")
+        self.command = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch("builtins.print")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_start_registers_and_enables_systemd_user_unit(self):
+        manage.start(self.args)
+        self.assertEqual(self.command.call_args_list[0].args[0], ["systemctl", "--user", "daemon-reload"])
+        self.assertEqual(self.command.call_args_list[1].args[0],
+                         ["systemctl", "--user", "enable", "--now", self.config["systemd_unit"]])
+        self.health.assert_called_once_with(self.config)
+
+    def test_healthy_running_systemd_service_is_reused(self):
+        self.port_in_use.return_value = True
+        self.lookup.return_value.returncode = 0
+        manage.start(self.args)
+        self.health.assert_called_once_with(self.config)
+        self.command.assert_not_called()
+
+    def test_foreground_linux_helper_is_not_registered_a_second_time(self):
+        self.port_in_use.return_value = True
+        with self.assertRaisesRegex(RuntimeError, "outside its systemd user service"):
+            manage.start(self.args)
+        self.command.assert_not_called()
+
+    def test_systemd_start_failure_explains_user_manager_and_journal_checks(self):
+        self.command.side_effect = RuntimeError("systemctl failed")
+        with self.assertRaisesRegex(RuntimeError, "systemd user manager") as caught:
+            manage.start(self.args)
+        self.assertIn("journalctl --user -u " + self.config["systemd_unit"], str(caught.exception))
+
+    def test_stop_waits_until_systemd_reports_inactive(self):
+        self.lookup.side_effect = [SimpleNamespace(returncode=0, stdout=b""),
+                                   SimpleNamespace(returncode=3, stdout=b"")]
+        manage.stop(self.args)
+        self.command.assert_called_once_with(["systemctl", "--user", "stop", self.config["systemd_unit"]])
 
 
 class ListenAddressTests(unittest.TestCase):

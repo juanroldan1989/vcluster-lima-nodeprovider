@@ -101,7 +101,7 @@ With a valid private configuration, token and certificate in place, the develope
 python3 -m helper.server --config .local/config.json
 ```
 
-This command starts a real listener. Its API can create real VMs when clients submit requests; it is separate from the offline test workflow. The [setup commands](installation.md#prepare-and-deploy) prepare these files and manage a macOS user service. Platform running in Kubernetes needs a reachable bind address, trusted certificate and credentials; the loopback example alone does not provide that connection.
+This command starts a real listener. Its API can create real VMs when clients submit requests; it is separate from the offline test workflow. The [setup commands](installation.md#prepare-and-deploy) prepare these files and manage launchd on macOS or a systemd user service on Linux. Foreground mode is useful for debugging and does not require either service manager. Platform running in Kubernetes needs a reachable bind address, trusted certificate and credentials; the loopback example alone does not provide that connection.
 
 ## Guest bootstrap boundary
 

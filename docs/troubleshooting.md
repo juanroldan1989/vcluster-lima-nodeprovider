@@ -214,7 +214,7 @@ Review the [capacity budgets](installation.md#understand-the-capacity-budgets) b
 
 Leave Platform and the helper running. Reconnect using the [saved tenant kubeconfig](../examples/autoscaling/README.md#save-a-private-kubeconfig), inspect current replica counts and compare NodeClaims, ownership records and Lima VMs before continuing.
 
-The launchd-managed helper keeps running when the terminal closes. If cleanup was interrupted, follow [teardown recovery](#teardown-fails-or-times-out).
+The launchd-managed macOS helper and systemd-managed Linux helper keep running when the terminal closes. For a Linux service intended to survive logout and start before login, configure systemd lingering for the development account. If cleanup was interrupted, follow [teardown recovery](#teardown-fails-or-times-out).
 
 ## Helper process restarts
 
