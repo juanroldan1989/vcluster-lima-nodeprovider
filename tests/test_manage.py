@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from helper import manage, server
+from helper.platform_profile import profile_for_id
 from tests.test_helper import request
 
 
@@ -30,6 +31,9 @@ class SetupTests(unittest.TestCase):
         self.runner = patch.object(manage, "run", return_value=SimpleNamespace(stdout=b"Hostname does match certificate"))
         self.run = self.runner.start()
         self.addCleanup(self.runner.stop)
+        profile_patch = patch.object(manage, "resolve_profile", return_value=profile_for_id("macos-arm64-vz"))
+        self.resolve_profile = profile_patch.start()
+        self.addCleanup(profile_patch.stop)
 
     def prepare(self):
         with patch("builtins.print"):
@@ -39,6 +43,7 @@ class SetupTests(unittest.TestCase):
     def test_preparation_renders_consistent_worker_and_pool_budgets(self):
         config = self.prepare()
         self.assertEqual(config["worker_size"], {"cpus": 2, "memory_gib": 4, "disk_gib": 40})
+        self.assertEqual(config["platform_profile"], "macos-arm64-vz")
         provider = (self.directory / "node-provider.yaml").read_text()
         tenant = (self.directory / "tenant-template.yaml").read_text()
         self.assertEqual(config["platform"]["chart_version"], "0.37.4")
@@ -47,6 +52,8 @@ class SetupTests(unittest.TestCase):
         self.assertIn('cpu: "2"', provider)
         self.assertIn("memory: 4Gi", provider)
         self.assertIn("lima-test-2cpu-4gi", provider)
+        self.assertIn("kubernetes.io/arch: arm64", provider)
+        self.assertIn("displayName: Lima (macOS Apple Silicon)", provider)
         self.assertIn("lima-test-2cpu-4gi", tenant)
         self.assertIn("values: [lima-test.lima-test-2cpu-4gi]", tenant)
         self.assertNotIn("values: [lima-test-2cpu-4gi]", tenant)
@@ -64,6 +71,22 @@ class SetupTests(unittest.TestCase):
         tenant = (self.directory / "tenant-template.yaml").read_text()
         self.assertIn("version: 0.37.5", tenant)
         self.assertNotIn("version: 0.37.4", tenant)
+
+    def test_linux_profile_renders_qemu_architecture_and_requires_explicit_endpoint(self):
+        self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
+        self.args.api_url = "https://192.168.178.121:18443"
+        config = self.prepare()
+        provider = (self.directory / "node-provider.yaml").read_text()
+        self.assertEqual(config["platform_profile"], "linux-x86_64-qemu")
+        self.assertIn("displayName: Lima (Linux x86_64)", provider)
+        self.assertIn("kubernetes.io/arch: amd64", provider)
+        self.assertNotIn("kubernetes.io/arch: arm64", provider)
+        self.assertFalse((self.directory / "launchagent.plist").exists())
+
+    def test_linux_profile_rejects_docker_desktop_default_endpoint(self):
+        self.resolve_profile.return_value = profile_for_id("linux-x86_64-qemu")
+        with self.assertRaisesRegex(ValueError, "requires --api-url"):
+            self.prepare()
 
     def test_private_artifacts_and_credentials_survive_repeated_prepare(self):
         config = self.prepare()

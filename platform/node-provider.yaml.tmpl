@@ -7,19 +7,19 @@ metadata:
   annotations:
     lima.automatalife.com/helper-id: "@@HELPER_ID@@"
 spec:
-  displayName: Lima (Local macOS)
+  displayName: Lima (@@PLATFORM_LABEL@@)
   terraform:
     nodeTemplate:
       inline: |
 @@TERRAFORM_INLINE@@
     nodeTypes:
       - name: @@NODE_TYPE@@
-        displayName: Lima ARM64 - @@CPUS@@ CPU / @@MEMORY_GIB@@Gi
+        displayName: @@NODE_DISPLAY_NAME@@ - @@CPUS@@ CPU / @@MEMORY_GIB@@Gi
         resources:
           cpu: "@@CPUS@@"
           memory: @@MEMORY_GIB@@Gi
         properties:
-          kubernetes.io/arch: arm64
+          kubernetes.io/arch: @@KUBERNETES_ARCH@@
         overhead:
           kubeReserved:
             cpu: 200m

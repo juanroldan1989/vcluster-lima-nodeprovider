@@ -24,6 +24,12 @@ class ConfigTests(unittest.TestCase):
         config = self.load()
         self.assertEqual(config["state_dir"], str(self.path.parent.resolve() / "nodes"))
         self.assertEqual(config["limactl"], "/usr/local/bin/limactl")
+        self.assertEqual(config["platform_profile"], "macos-arm64-vz")
+
+    def test_unknown_platform_profile_is_rejected(self):
+        self.config["platform_profile"] = "linux-arm64-qemu"
+        with self.assertRaisesRegex(ValueError, "Unsupported saved host profile"):
+            self.load()
 
     def test_invalid_capacity_port_and_host_are_rejected(self):
         for field, value in (("max_nodes", 0), ("max_nodes", True), ("port", 65536),

@@ -136,3 +136,13 @@ class CommandTests(unittest.TestCase):
         self.manager.create(data)
         start = next(call for call in self.calls() if call[0] == "start")
         self.assertTrue({"--cpus=2", "--memory=4", "--disk=40"}.issubset(start))
+
+    def test_linux_profile_selects_qemu_and_x86_64_guest(self):
+        self.manager.config["platform_profile"] = "linux-x86_64-qemu"
+        self.manager.profile = server.profile_for_id("linux-x86_64-qemu")
+        self.manager.create(request())
+        start = next(call for call in self.calls() if call[0] == "start")
+        self.assertIn("--arch=x86_64", start)
+        self.assertIn("--vm-type=qemu", start)
+        self.assertIn("template:ubuntu-22.04", start)
+        self.assertNotIn("--vm-type=vz", start)

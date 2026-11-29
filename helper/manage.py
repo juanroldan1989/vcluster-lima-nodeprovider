@@ -24,6 +24,7 @@ import urllib.error
 from urllib.parse import urlparse
 
 from helper.server import configuration_id, load_config
+from helper.platform_profile import resolve_profile, profile_for_id
 
 ROOT = Path(__file__).resolve().parents[1]
 MANAGER = "vcluster-lima-nodeprovider"
@@ -126,12 +127,15 @@ def render_terraform(api_url, certificate, worker_size):
 def render_manifests(config, directory, certificate):
     platform = config["platform"]
     worker = config["worker_size"]
+    profile = profile_for_id(config.get("platform_profile"))
     pool_nodes = config["pool_nodes"]
     node_type = name(f'{platform["provider"]}-{worker["cpus"]}cpu-{worker["memory_gib"]}gi')
     module = render_terraform(config["api_url"], certificate, worker)
     replacements = {
         "PROVIDER_NAME": platform["provider"], "TEMPLATE_NAME": platform["template"],
         "NODE_TYPE": node_type, "NODE_TYPE_REFERENCE": platform["provider"] + "." + node_type,
+        "PLATFORM_LABEL": profile["platform_label"], "NODE_DISPLAY_NAME": profile["node_display_name"],
+        "KUBERNETES_ARCH": profile["kubernetes_arch"],
         "HELPER_ID": helper_id(directory),
         "CPUS": worker["cpus"], "MEMORY_GIB": worker["memory_gib"],
         "MAX_NODES": config["max_nodes"], "POOL_NODES": pool_nodes,
@@ -189,6 +193,7 @@ subjectAltName = """ + ",".join(entries) + "\n"
 
 def prepare(args):
     directory = local_directory(args)
+    profile = resolve_profile()
     if not 1 <= args.port <= 65535:
         raise ValueError("Invalid listen port")
     provider = name(args.provider_name, maximum=40)
@@ -207,6 +212,8 @@ def prepare(args):
     limactl = shutil.which(args.limactl or "limactl")
     if not limactl or not shutil.which("openssl"):
         raise ValueError("Preparation requires limactl and openssl")
+    if profile["host_os"] == "linux" and not args.api_url:
+        raise ValueError("Linux preparation requires --api-url set to an HTTPS address reachable from the Platform Pods")
     config = {
         "listen_host": args.listen_host, "port": args.port, "max_nodes": args.max_nodes,
         "worker_size": {"cpus": args.cpus, "memory_gib": args.memory_gib, "disk_gib": args.disk_gib},
@@ -214,6 +221,7 @@ def prepare(args):
         "token_file": str(directory / "api-token"), "cert_file": str(directory / "server.crt"),
         "key_file": str(directory / "server.key"), "platform_hosts": [hostname],
         "api_url": endpoint(args.api_url or f"https://host.docker.internal:{args.port}"),
+        "platform_profile": profile["id"],
         "pool_nodes": pool_nodes, "pod_cidr": args.pod_cidr, "service_cidr": args.service_cidr,
         "platform": {"context": args.context or "k3d-host-cluster", "namespace": namespace,
                      "deployment": name(args.deployment), "provider": provider,
@@ -256,12 +264,13 @@ def prepare(args):
                            "annotations": {OWNER: helper_id(directory)}},
               "stringData": {"REST_API_PASSWORD": token.read_text().strip()}}
     write_private(directory / "credentials.json", json.dumps(secret, indent=2) + "\n")
-    plist = {"Label": config["service_label"], "ProgramArguments": [sys.executable, "-m", "helper.server", "--config", str(directory / "config.json")],
-             "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
-             "StandardOutPath": str(directory / "helper.log"), "StandardErrorPath": str(directory / "helper.err")}
-    write_private(directory / "launchagent.plist", plistlib.dumps(plist).decode())
+    if profile["host_os"] == "macos":
+        plist = {"Label": config["service_label"], "ProgramArguments": [sys.executable, "-m", "helper.server", "--config", str(directory / "config.json")],
+                 "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
+                 "StandardOutPath": str(directory / "helper.log"), "StandardErrorPath": str(directory / "helper.err")}
+        write_private(directory / "launchagent.plist", plistlib.dumps(plist).decode())
     print("Prepared private files under", directory)
-    print(f"Provider: {provider}; worker: {args.cpus} CPU / {args.memory_gib}Gi; shared cap: {args.max_nodes}; pool cap: {pool_nodes}")
+    print(f"Provider: {provider}; host profile: {profile['id']}; worker: {args.cpus} CPU / {args.memory_gib}Gi; shared cap: {args.max_nodes}; pool cap: {pool_nodes}")
 
 
 def configuration(args):

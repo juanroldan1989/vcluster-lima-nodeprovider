@@ -13,6 +13,7 @@ import ssl
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from helper.platform_profile import LEGACY_PROFILE_ID, profile_for_id
 
 ID = re.compile(r"^[a-f0-9]{24}$")
 MAX_BODY = 2 * 1024 * 1024
@@ -31,7 +32,7 @@ def normalize_resources(config):
 
 
 def configuration_id(config):
-    fields = ("listen_host", "port", "max_nodes", "worker_size", "platform_hosts", "state_dir", "limactl", "lima_home")
+    fields = ("listen_host", "port", "max_nodes", "worker_size", "platform_hosts", "state_dir", "limactl", "lima_home", "platform_profile")
     data = {field: config.get(field) for field in fields}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
 
@@ -44,6 +45,7 @@ class APIError(Exception):
 class Lima:
     def __init__(self, config):
         self.config = normalize_resources(dict(config))
+        self.profile = profile_for_id(self.config.get("platform_profile", LEGACY_PROFILE_ID))
         self.state = Path(config["state_dir"])
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
         os.chmod(self.state, 0o700)
@@ -154,11 +156,12 @@ class Lima:
                 self.command([
                     "start", "--name=" + node["vm_name"], "--cpus=" + str(node["cpus"]),
                     "--memory=" + str(node["memory_gib"]), "--disk=" + str(node["disk_gib"]),
-                    "--containerd=none", "--mount-none", "--arch=aarch64", "--vm-type=vz",
+                    "--containerd=none", "--mount-none", "--arch=" + self.profile["lima_arch"],
+                    "--vm-type=" + self.profile["vm_type"],
                     # Default per-VM networking reuses 192.168.5.15, which
                     # breaks kubelet routing when multiple workers join.
                     "--network=lima:user-v2",
-                    "template:ubuntu-22.04",
+                    "template:" + self.profile["guest_image"],
                 ], timeout=900)
             else:
                 self.command(["start", node["vm_name"]], timeout=300)
@@ -277,6 +280,8 @@ def load_config(path):
     config = json.loads(path.read_text())
     if not isinstance(config, dict):
         raise ValueError("Helper configuration must be a JSON object")
+    profile_id = config.setdefault("platform_profile", LEGACY_PROFILE_ID)
+    profile_for_id(profile_id)
     for field in ("state_dir", "limactl", "token_file", "cert_file", "key_file"):
         value = config.get(field)
         if not isinstance(value, str) or not value:

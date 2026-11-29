@@ -62,7 +62,9 @@ Exit criterion: readers can visually follow provider setup, tenant provisioning,
 
 ## Phase 6 — Linux host support
 
-Make the same NodeProvider lifecycle available to developers using Linux hosts. Lima already supports [Linux installation](https://lima-vm.io/docs/installation/) and uses [QEMU as its default Linux driver](https://lima-vm.io/docs/config/vmtype/qemu/). This project's current implementation still assumes macOS VZ, ARM64 workers and launchd service management.
+Make the same NodeProvider lifecycle available to developers using Linux hosts. Lima already supports [Linux installation](https://lima-vm.io/docs/installation/) and uses [QEMU as its default Linux driver](https://lima-vm.io/docs/config/vmtype/qemu/). The existing macOS workflow uses VZ, ARM64 workers and launchd service management; cross-platform implementation is in progress.
+
+**Implementation update (2026-11-29):** the helper now resolves an initial macOS Apple Silicon/VZ/ARM64 or Linux x86_64/QEMU/amd64 profile, checks Linux QEMU/KVM prerequisites during preparation, selects matching Lima VM arguments and renders the matching NodeProvider architecture. Offline tests cover both profiles. On the Ubuntu 24.04.5 reference VM, the Linux helper profile created a real x86_64 Lima guest, completed a harmless bootstrap and removed the VM and ownership record. This does not yet validate Platform NodeClaim registration, Linux service management, networking with Platform, or tenant autoscaling; Phase 6 remains open.
 
 - [ ] Define an initial reference environment: an explicitly versioned Ubuntu LTS host on x86_64. Record kernel, Lima and QEMU versions; add other distributions or Linux ARM64 only after separate validation.
 - [ ] Detect the host OS and CPU architecture, then select or configure an appropriate VM driver and guest architecture. Preserve the existing macOS VZ workflow.
