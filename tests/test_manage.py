@@ -95,6 +95,7 @@ class SetupTests(unittest.TestCase):
         self.assertIn("# vcluster-lima-helper-id: " + manage.helper_id(self.directory), contents)
         self.assertIn('"-m" "helper.server" "--config"', contents)
         self.assertIn('Environment="PATH=', contents)
+        self.assertIn("KillMode=process", contents)
         self.assertIn("UMask=0077", contents)
         self.assertIn("StandardOutput=append:", contents)
 

@@ -50,6 +50,34 @@ Times are relative to the start of this test and were sampled roughly every eigh
 
 The retained VM matches the test results above.
 
+## Linux Ubuntu/QEMU end-to-end acceptance
+
+**Test date:** 2026-11-29. **Result: passed for the tested single-tenant lifecycle.** This is experimental Linux validation, not a complete supported compatibility commitment.
+
+| Component | Tested configuration |
+| --- | --- |
+| Ubuntu host | Ubuntu 24.04.5 x86_64, kernel `6.8.0-151-generic`, 4 vCPU, 12 GiB RAM, 100 GiB virtual disk (99 GiB root filesystem) |
+| Lima / QEMU | Lima 2.3.0 / QEMU 11.1.3, QEMU with KVM acceleration |
+| Host Kubernetes / Platform | K3s `v1.37.2+k3s1`, vCluster Platform 5.0.0 Free tier, Helm 3.22.1 |
+| vCluster CLI / tenant chart | CLI 0.38.0 / chart 0.37.4, tenant Kubernetes v1.36.5 |
+| Worker guest | Ubuntu 22.04.5 x86_64, kernel `5.15.0-198-generic`, containerd 2.2.3 |
+| Context / project / cluster | `default` / `default` / `loft-cluster` |
+| Provider / type / tenant | `lima-local` / `lima-local-1cpu-2gi` / `linux-smoke` |
+| Tenant/provider/helper limits | Two / two / two workers |
+
+Linux `prepare` used the current kubectl context and discovered the unique IPv4 node `InternalIP` (`192.168.178.121`) without `--api-url`. The generated certificate covered that address. The actual Platform Pod passed `./setup.sh check` for authenticated HTTPS to the helper. The NodeProvider deployed as Available before the tenant was created.
+
+### Test sequence and outcome
+
+1. Created tenant `linux-smoke` through Platform. Its first system Pods remained Pending until Auto Nodes created Platform NodeClaim `linux-smoke-x659d` and the helper created VM `vclima-a79cd9fa394600804e23cace`. The worker joined and reached Kubernetes Ready; tenant system Pods became Ready.
+2. Applied the one-replica `lima-scale-test` nginx workload (600m CPU request). It became Ready on the first worker.
+3. Scaled the Deployment to two replicas. A second worker, VM `vclima-84712258a4369df1067543df`, was created; both replicas became Ready on different nodes. An HTTP request from the first Pod to the second Pod's IP returned the nginx welcome page, validating cross-worker Pod networking over the tenant network.
+4. Scaled back to one replica. Karpenter marked the now-empty second worker for consolidation. Platform deleted its NodeClaim, the helper removed its ownership record, and Lima deleted the exact second VM. The first worker and nginx replica remained Ready.
+5. Restarted the systemd helper while the remaining worker was live. After setting the generated unit to `KillMode=process`, the QEMU VM stayed Running, its Platform NodeClaim stayed Available, the helper retained its ownership record, and the tenant node remained Ready.
+6. Deleted `linux-smoke` through the Platform CLI. Platform removed the final NodeClaim; the helper removed the final ownership record and Lima VM. `limactl list` reported no remaining instances, while the provider and helper stayed available.
+
+**Scope and remaining checks:** This validates a fresh local Linux Platform deployment, one/two-worker scale-up, cross-worker networking, empty-worker scale-down, helper restart recovery and tenant teardown. It does not validate macOS regression CI, Linux service persistence across logout/reboot, multiple tenants sharing capacity, or other Ubuntu/K3s/Lima/QEMU versions. The temporary tenant and both worker VMs were fully removed after testing.
+
 ## Screenshot references
 
 The [illustrated walkthrough](../examples/autoscaling/README.md) follows lima-demo-a through creation, provisioning, scale-up, scale-down and teardown. Its [capture metadata](../examples/autoscaling/README.md#screenshot-capture-metadata) lists the tested versions and worker configuration.

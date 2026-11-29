@@ -50,7 +50,7 @@ Identify the listener, replacing `18443` if you configured another port:
 lsof -nP -iTCP:18443 -sTCP:LISTEN
 ```
 
-Removing tenants or a NodeProvider in Platform does not stop a macOS helper service. Stop an obsolete helper through its service manager, then restart this installation:
+Removing tenants or a NodeProvider in Platform does not stop the helper service. Stop an obsolete helper through its host service manager, then restart this installation:
 
 ```bash
 ./setup.sh stop
@@ -105,7 +105,7 @@ For older resources without ownership metadata, follow [inactive legacy cleanup]
 
 Copy the recovery commands printed by `deploy` and run them from the repository root:
 
-1. Stop this installation's helper before changing its provider name. The name also determines the macOS service label.
+1. Stop this installation's helper before changing its provider name. The provider name is part of the macOS launchd service label.
 2. Prepare the suggested provider and template names. The printed command preserves your current hostname, VM size, capacity limits, context, namespace, networking and custom paths.
 3. Start the helper, check Platform connectivity and deploy again.
 4. Use the new template ID with `vcluster create --template ...` and allow that ID in the target project.

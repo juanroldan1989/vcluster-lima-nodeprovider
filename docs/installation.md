@@ -4,7 +4,7 @@ This guide installs the provider into an existing vCluster Platform. It does not
 
 ## Experimental Linux support
 
-The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API also created a real worker, survived a helper restart with its ownership record intact, and deleted the worker. A generic K3s Pod validated the helper certificate and reached the host helper (expected unauthenticated 401); after installing Platform 5.0.0, `./setup.sh check` also passed authenticated TLS from the actual Platform Pod. The provider is deployed and Available, but no tenant or NodeClaim has been created yet. Guest-to-Platform registration, service persistence after logout, multi-worker networking and tenant autoscaling remain unvalidated. Linux is not yet a supported complete workflow.
+The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API created a real worker, survived a helper restart with its ownership record intact and worker still Running, then deleted the worker. A generic K3s Pod validated the helper certificate and route; after installing Platform 5.0.0, `./setup.sh check` passed authenticated TLS from the actual Platform Pod. A fresh tenant also reached Ready workers, scaled nginx from one to two workers, confirmed cross-worker Pod networking, consolidated back to one, and was deleted through Platform with its final VM and ownership record removed. See the [Linux autoscaling validation record](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance). Service persistence across logout/reboot, macOS CI/regression runs and other Linux version combinations remain unvalidated; Linux support is still experimental.
 
 On Linux, preparation uses the current kubectl context (or the context supplied with `--context`) and automatically discovers the helper URL from its node `InternalIP` when it exposes one unique routable IPv4 address. This is intended for the common single-node local cluster, where the helper and Platform run on the same host. The address is added to the generated certificate and used by the Platform connectivity check. The normal local setup therefore does not need `--api-url`:
 
@@ -13,7 +13,7 @@ On Linux, preparation uses the current kubectl context (or the context supplied 
   --max-nodes 2 --pool-nodes 2
 ```
 
-Automatic discovery uses the selected host Kubernetes context and requires `kubectl` access to its Node objects. If no unique routable IPv4 `InternalIP` is available (for example, in a multi-node or remote cluster), pass `--api-url https://REACHABLE-HELPER-HOST:18443` explicitly. In all cases, run `./setup.sh check`: it tests that Platform Pods can resolve and reach the selected address, trust the generated certificate and authenticate. Discovery picks a candidate address; it does not assume every cluster network can route to it. Before preparing, confirm the user can read and write `/dev/kvm` and `qemu-system-x86_64` is on `PATH`. `./setup.sh start` installs and starts a systemd **user** service; `./setup.sh stop` stops it while preserving its unit and private state. For the helper to start when no user session is logged in, configure systemd lingering for the development account according to your Linux distribution's policy. Inspect service diagnostics with `systemctl --user status UNIT` and `journalctl --user -u UNIT`; the generated unit name is reported in the start error and is stored in private configuration.
+Automatic discovery uses the selected host Kubernetes context and requires `kubectl` access to its Node objects. If no unique routable IPv4 `InternalIP` is available (for example, in a multi-node or remote cluster), pass `--api-url https://REACHABLE-HELPER-HOST:18443` explicitly. In all cases, run `./setup.sh check`: it tests that Platform Pods can resolve and reach the selected address, trust the generated certificate and authenticate. Discovery picks a candidate address; it does not assume every cluster network can route to it. Before preparing, confirm the user can read and write `/dev/kvm` and `qemu-system-x86_64` is on `PATH`. `./setup.sh start` installs and starts a systemd **user** service. Its unit restarts the helper API without killing Lima's separate QEMU/host-agent worker processes, so active managed VMs and ownership records survive helper restarts. `./setup.sh stop` stops the service while preserving its unit and private state. For the helper to start when no user session is logged in, configure systemd lingering for the development account according to your Linux distribution's policy. Inspect service diagnostics with `systemctl --user status UNIT` and `journalctl --user -u UNIT`; the generated unit name is reported in the start error and is stored in private configuration.
 
 For foreground debugging instead of service management, run `python3 -m helper.server --config .local/config.json` from the repository root and stop it with Ctrl+C. Keep the terminal open while testing; do not start a second helper against the same state directory.
 
@@ -21,19 +21,19 @@ Use the Linux path only for implementation testing until the networking and live
 
 ## Prerequisites
 
-- Python 3.11 or newer, OpenSSL and Lima installed on the Mac.
+- Python 3.11 or newer, OpenSSL and Lima installed on the host.
 - `limactl` available in `PATH`, or an explicit `--limactl` path.
 - A running host Kubernetes cluster reachable with `kubectl`; macOS defaults to `k3d-host-cluster`, while Linux uses the current kubectl context unless `--context` is supplied.
 - vCluster Platform installed and connected to this cluster. The official plan matrix lists Private Nodes Auto Nodes and Terraform Node Provider in the no-cost Free tier; Free activation requires a vCluster Platform account/connectivity, but no paid license, trial or credit card. The standalone OSS vCluster does not need Platform, but it does not provide this Platform-managed NodeProvider workflow. See [Open Source vs Free tier](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free) and the [Free tier feature matrix](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free#feature-comparison-by-license-plan).
 - Platform administrator access to create NodeProviders, tenant templates and credential Secrets.
 - The vCluster CLI logged into Platform, with permission to create and delete tenants in your chosen project. That project must allow the template ID you install.
-- Platform able to reach the Mac helper over HTTPS and Lima guests able to reach Platform's registration endpoint.
+- Platform able to reach the host helper over HTTPS and Lima guests able to reach Platform's registration endpoint.
 
 The generated tenant chart defaults to **0.37.4**. Set `--chart-version VERSION` during preparation to select another explicit chart version. This pin does not automatically follow future Platform defaults or upgrade existing tenants; see [version mismatch troubleshooting](troubleshooting.md#platform-reports-a-new-vcluster-version).
 
 The original prototype used Platform 4.12.1, vCluster 0.37.1 and Lima 2.1.0 on macOS ARM64. Historical test versions remain recorded below; they are not a supported version matrix.
 
-Platform executes OpenTofu inside its own environment. Installing OpenTofu on the Mac is optional unless you want to run the [module integration test](../CONTRIBUTING.md#testing-the-opentofu-integration). See the upstream [Terraform NodeProvider documentation](https://www.vcluster.com/docs/platform/administer/node-providers/terraform) for the Platform lifecycle and credential discovery contract.
+Platform executes OpenTofu inside its own environment. Installing OpenTofu on the host is optional unless you want to run the [module integration test](../CONTRIBUTING.md#testing-the-opentofu-integration). See the upstream [Terraform NodeProvider documentation](https://www.vcluster.com/docs/platform/administer/node-providers/terraform) for the Platform lifecycle and credential discovery contract.
 
 ## Prepare and deploy
 
@@ -159,8 +159,8 @@ These are combined worker capacities. Each individual VM still has 1 CPU / 2Gi R
 
 When choosing limits, account for the following:
 
-- Caps are positive integers with no built-in upper ceiling; a larger cap does not establish that the Mac has enough resources.
-- Host-resource budgeting is manual. Lima shares the Mac with Docker, other VMs and macOS.
+- Caps are positive integers with no built-in upper ceiling; a larger cap does not establish that the host has enough resources.
+- Host-resource budgeting is manual. Lima shares host resources with Kubernetes, Platform and other processes/VMs.
 - Virtual disk capacity does not reserve free space on the host disk.
 
 ### Change the worker profile or shared cap
@@ -304,7 +304,7 @@ For a complete tenant autoscaling exercise with a workload, shared capacity cont
 | `launchagent.plist`, `helper.log`, `helper.err` | macOS service definition and private logs; Linux uses a systemd user unit in the user's systemd configuration directory and writes helper logs under the private directory. |
 | `nodes/*.json` | Durable ownership records needed for retries and safe deletion. |
 
-The private directory uses mode `0700`; generated configuration, token, key and manifests use `0600`. The public certificate is pinned in the module. The helper requires authenticated TLS for every endpoint. Its default listener accepts connections on all Mac interfaces so Platform can reach it; restrict access to your trusted lab network. This is not a public multi-user service.
+The private directory uses mode `0700`; generated configuration, token, key and manifests use `0600`. The public certificate is pinned in the module. The helper requires authenticated TLS for every endpoint. Its default listener accepts connections on all host interfaces so Platform can reach it; restrict access to your trusted lab network. This is not a public multi-user service.
 
 The Secret in the Platform namespace is labelled `terraform.vcluster.com/provider: <provider-name>`. Platform supplies `REST_API_PASSWORD` to the Mastercard REST client through the environment. Deployment creates or replaces this Secret without a credential-bearing last-applied annotation. It validates ownership before changing existing resources. The password is neither embedded in the node module nor passed in command-line arguments during health checks.
 

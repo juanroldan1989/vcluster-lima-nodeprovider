@@ -4,7 +4,7 @@
 
 # Lima NodeProvider for vCluster
 
-A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS.
+A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS, with experimental Linux x86_64 support.
 
 [![test](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml)
 [![acceptance: planned](https://img.shields.io/badge/acceptance-planned-lightgrey)](ROADMAP.md)
@@ -17,7 +17,7 @@ A community Lima NodeProvider for vCluster Platform that dynamically provisions 
 
 ## 📌 Project status
 
-**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. An [installation guide](docs/installation.md) covers provider deployment, tenant creation and managed cleanup. There is no packaged release yet.
+**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The macOS Apple Silicon/VZ path has prior live validation. Experimental Ubuntu 24.04 x86_64/QEMU/KVM validation has now passed a local Platform-Pod connectivity check, one-to-two-worker nginx scale-up, cross-worker Pod networking, empty-worker scale-down, helper restart recovery and managed tenant teardown. macOS regression CI, service persistence after Linux logout/reboot and other Linux version combinations remain open. See the [Linux autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) and [roadmap](ROADMAP.md). There is no packaged release yet.
 
 Live validation scaled a tenant from one to two managed VMs, then returned to one as application demand fell. Tenant deletion removed its remaining VM and ownership record. The [tenant autoscaling example](examples/autoscaling/README.md) provides the workload, shared capacity budget, observation commands and managed teardown instructions. See the [worker validation record](docs/installation.md#validation-record), [autoscaling validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining release work.
 
@@ -29,7 +29,7 @@ This is an independent community project, maintained by [Juan Roldan](https://gi
 
 vCluster Auto Nodes can request private workers as application demand grows. Lima provides Linux VMs on a local machine. This project connects the two so platform engineers can explore the private-worker lifecycle locally, without provisioning cloud worker VMs.
 
-The important execution boundary is between OpenTofu running inside vCluster Platform and `limactl` running under the Mac user's account. A local HTTPS helper bridges that boundary and associates each VM with its tenant and NodeClaim.
+The important execution boundary is between OpenTofu running inside vCluster Platform and `limactl` running under the trusted developer account on the VM host. A local HTTPS helper bridges that boundary and associates each VM with its tenant and NodeClaim.
 
 The intended audience is platform engineers, vCluster users and people building reproducible local Kubernetes labs.
 
@@ -41,7 +41,7 @@ The intended audience is platform engineers, vCluster users and people building 
 - Help platform engineers learn dynamic VM provisioning on their own machine without cloud VM charges.
 - Support workload-driven scale-up and removal of unneeded workers through vCluster Auto Nodes.
 - Preserve stable worker identity across retries and delete only VMs owned by this integration.
-- Provide explicit worker sizing and shared capacity controls suitable for a local Mac.
+- Provide explicit worker sizing and shared capacity controls suitable for a local development host.
 - Make bootstrap progress, failures, recovery and cleanup understandable.
 - Provide a reproducible installation, a tenant autoscaling example and documented compatibility.
 
@@ -49,9 +49,9 @@ The intended audience is platform engineers, vCluster users and people building 
 
 ## 🧭 Scope
 
-The initial implementation targets macOS on Apple Silicon, Lima's VZ backend and Ubuntu ARM64 guests. Broader platform support requires its own implementation and validation.
+The established implementation targets macOS on Apple Silicon, Lima's VZ backend and Ubuntu ARM64 guests. An experimental profile targets Ubuntu 24.04 x86_64, Lima QEMU/KVM and Ubuntu x86_64 guests. Other Linux distributions/architectures and unlisted version combinations require separate validation.
 
-The first release focuses on a single Mac and trusted local development. Production hosting, a general-purpose remote VM service, multiple Mac hosts and support for every Lima configuration are outside the initial scope.
+The initial release focuses on one trusted local host and development use. Production hosting, a general-purpose remote VM service, multiple hosts and support for every Lima configuration are outside the initial scope.
 
 Auto Nodes and its built-in Karpenter make scheduling and consolidation decisions. This integration supplies the Lima worker lifecycle; it does not implement a new autoscaler. Tenant application connectivity, shared model endpoints and persistent storage require their own configuration.
 
@@ -73,9 +73,9 @@ flowchart TB
         C["Platform<br/>NodeClaim"] --> D["OpenTofu<br/>node module"]
     end
 
-    subgraph local["Local Mac"]
+    subgraph local["Local developer host"]
         direction LR
-        E["Mac helper"] -->|limactl| F["Lima<br/>worker VM"]
+        E["NodeProvider helper"] -->|limactl| F["Lima<br/>worker VM"]
         F -->|Bootstrap and join| G["Tenant<br/>Kubernetes node"]
     end
 
@@ -88,7 +88,7 @@ flowchart TB
 | vCluster Auto Nodes | Decide when worker capacity is needed or can be removed. |
 | vCluster Platform | Manage NodeClaims and execute the provider's OpenTofu module. |
 | OpenTofu module | Translate resource lifecycle operations into helper API requests. |
-| Mac helper | Manage owned Lima VMs, enforce local capacity and execute worker bootstrap. |
+| Local helper | Manage owned Lima VMs, enforce local capacity and execute worker bootstrap. |
 | Lima worker VM | Run the Kubernetes worker components and tenant workloads. |
 
 ### Scale-down follows the managed lifecycle in reverse
@@ -108,9 +108,9 @@ flowchart TB
         D["Delete Platform<br/>NodeClaim"] --> E["OpenTofu destroys<br/>managed node resource"]
     end
 
-    subgraph local["Local Mac"]
+    subgraph local["Local developer host"]
         direction LR
-        F["Mac helper receives<br/>DELETE /nodes/id"] -->|limactl delete| G["Delete owned<br/>Lima VM"]
+        F["Helper receives<br/>DELETE /nodes/id"] -->|limactl delete| G["Delete owned<br/>Lima VM"]
         G --> H["Remove ownership record<br/>and release capacity"]
     end
 
@@ -122,7 +122,7 @@ flowchart TB
 
 ## 🎬 Showcase videos
 
-**This project fills the blue “Node Manager (or Cloud Provider)” role below, using Lima VMs on your Mac.**
+**This project fills the blue “Node Manager (or Cloud Provider)” role below, using Lima VMs on the local host.** The videos below show the previously validated Mac workflow.
 
 vCluster Auto Nodes (Karpenter) decides when more worker capacity is needed.
 
@@ -166,8 +166,8 @@ Follow the [autoscaling walkthrough](examples/autoscaling/README.md) to reproduc
 
 | Component | Requirement |
 | --- | --- |
-| Mac | macOS on Apple Silicon. |
-| Local tools | Python 3.11 or newer, OpenSSL and Lima. |
+| Host | macOS Apple Silicon is the established path; Ubuntu 24.04 x86_64 with QEMU/KVM is experimentally validated. |
+| Local tools | Python 3.11 or newer, OpenSSL and Lima; Linux also needs accessible `/dev/kvm` and QEMU. |
 | Host cluster | A running Kubernetes cluster accessible with `kubectl`. |
 | vCluster Platform | Required for Platform-managed NodeClaims and Terraform NodeProviders. Auto Nodes and Terraform Node Provider are available in the no-cost Free tier; it requires Platform activation/account connectivity but no paid license, trial or credit card. |
 | Platform access | Administrator permissions for installation and a logged-in vCluster CLI. |
@@ -220,7 +220,7 @@ The tests use temporary state and a fake Lima executable. They do not start VMs,
 
 ### Validation and compatibility
 
-The original prototype used Platform 4.12.1, vCluster 0.37.1 and Lima 2.1.0 on macOS ARM64. For this repository's real-worker smoke test and module integration results, see the [validation record](docs/installation.md#validation-record). A supported version matrix remains a release milestone.
+The original prototype used Platform 4.12.1, vCluster 0.37.1 and Lima 2.1.0 on macOS ARM64. Linux live validation is recorded in the [autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance); the tested version matrix remains a release milestone.
 
 Review the [roadmap](ROADMAP.md) for remaining work or follow the [contribution guide](CONTRIBUTING.md) to help.
 
@@ -243,7 +243,7 @@ The test, lint and security badges display this repository's latest workflow res
 
 - [vCluster](https://github.com/loft-sh/vcluster): tenant Kubernetes clusters and Auto Nodes.
 - [Lima](https://github.com/lima-vm/lima): the local Linux VM runtime.
-- [Mastercard/restapi](https://github.com/Mastercard/terraform-provider-restapi): the generic Terraform REST client used by the node module to call the Mac helper.
+- [Mastercard/restapi](https://github.com/Mastercard/terraform-provider-restapi): the generic Terraform REST client used by the node module to call the local helper.
 
 <a name="community"></a>
 

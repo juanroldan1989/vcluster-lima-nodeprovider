@@ -88,6 +88,9 @@ def systemd_unit_contents(config, directory):
         "ExecStart=" + " ".join(systemd_quote(part) for part in command),
         "Restart=on-failure",
         "RestartSec=2",
+        # Lima starts its own long-lived hostagent/QEMU children. A service
+        # restart must restart only the API process, not stop owned workers.
+        "KillMode=process",
         "UMask=0077",
         "StandardOutput=append:" + systemd_path(directory / "helper.log"),
         "StandardError=append:" + systemd_path(directory / "helper.err"),
