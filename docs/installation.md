@@ -1,10 +1,14 @@
 # Install the Lima NodeProvider
 
-This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. The established macOS profile is Apple Silicon, Lima VZ and Ubuntu ARM64 guests. An end-to-end Ubuntu 24.04 x86_64/QEMU/KVM workflow has also passed on the documented reference host; Linux remains experimental pending a live MacBook/VZ regression, service persistence across logout/reboot and broader compatibility coverage. The offline macOS CI job is configured and passing. See [Linux support status](#experimental-linux-support).
+This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. Supported profiles are macOS Apple Silicon with Lima VZ and Ubuntu ARM64 guests, and Ubuntu 24.04 x86_64 with Lima QEMU/KVM. Other Linux distributions, architectures and unlisted version combinations are outside the validated compatibility scope. See [Linux support](#linux-support) and the separate [worker VM startup limitation](#linux-worker-vm-startup-after-host-reboot).
 
-## Experimental Linux support
+## Linux support
 
-The initial Linux profile targets Ubuntu 24.04 LTS on x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 guests. Profile selection, `/dev/kvm` and QEMU preflight, architecture-aware manifests, and a systemd user service are implemented. On the reference Ubuntu VM, the helper's real create/bootstrap/delete path passed. The systemd-served authenticated API created a real worker, survived a helper restart with its ownership record intact and worker still Running, then deleted the worker. A generic K3s Pod validated the helper certificate and route; after installing Platform 5.0.0, `./setup.sh check` passed authenticated TLS from the actual Platform Pod. A fresh tenant reached Ready workers, scaled nginx from one to two workers, confirmed cross-worker Pod networking, consolidated back to one, and was deleted through Platform with its final VM and ownership record removed. A separate two-tenant check verified shared capacity at two workers and tenant-scoped cleanup/reuse. See the [Linux autoscaling validation record](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance). Offline CI passed on Ubuntu and `macos-latest`, but the live Apple Silicon/VZ lifecycle still needs a MacBook regression run. Linux service persistence across logout/reboot and other Linux version combinations also remain unvalidated; Linux support is still experimental. The opt-in real-worker smoke test is documented in [CONTRIBUTING.md](../CONTRIBUTING.md#opt-in-linux-qemukvm-worker-smoke-test).
+Linux is supported on Ubuntu 24.04 LTS x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 worker guests. Other Linux distributions, architectures and unlisted version combinations require separate validation. See the [compatibility record](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) for the tested profile.
+
+## Linux worker VM startup after host reboot
+
+Systemd manages the helper service, not the Lima worker VMs. With systemd lingering enabled, the helper starts without an interactive login, but managed worker VMs do not automatically start or recover after an Ubuntu host reboot. Lima 2.3.0's `boot` autostart condition is macOS-only; Linux `login` autostart with lingering is not validated. See [troubleshooting for a stopped managed VM](troubleshooting.md#a-managed-vm-is-missing-or-stopped).
 
 On Linux, preparation uses the current kubectl context (or the context supplied with `--context`) and automatically discovers the helper URL from its node `InternalIP` when it exposes one unique routable IPv4 address. This is intended for the common single-node local cluster, where the helper and Platform run on the same host. The address is added to the generated certificate and used by the Platform connectivity check. The normal local setup therefore does not need `--api-url`:
 
@@ -17,7 +21,7 @@ Automatic discovery uses the selected host Kubernetes context and requires `kube
 
 For foreground debugging instead of service management, run `python3 -m helper.server --config .local/config.json` from the repository root and stop it with Ctrl+C. Keep the terminal open while testing; do not start a second helper against the same state directory.
 
-Use the Linux path only for implementation testing until the networking and live acceptance checks in [Phase 6](../ROADMAP.md#phase-6--linux-host-support) pass. Do not interpret the offline suite or a helper VM smoke test as evidence of Platform or autoscaling compatibility.
+The Linux installation steps below apply to the supported Ubuntu profile. Other Linux host and guest combinations require separate validation.
 
 ## Prerequisites
 
@@ -74,7 +78,7 @@ Preparation does not create a tenant or VM.
 ./setup.sh check
 ```
 
-`start` registers the helper with the host's user service manager (launchd on macOS, systemd on Linux) and waits for authenticated health. The service keeps running after the terminal closes; keep the repository and private directory at their prepared paths. Linux service persistence across logout/reboot may require systemd lingering for the development account.
+`start` registers the helper with the host's user service manager (launchd on macOS, systemd on Linux) and waits for authenticated health. The service keeps running after the terminal closes; keep the repository and private directory at their prepared paths. For Linux operation without an active login, configure systemd lingering for the development account. Worker VM startup after a host reboot is a separate limitation described above.
 
 `check` verifies authenticated TLS both locally and from the Platform deployment. Both connections must succeed before deployment.
 

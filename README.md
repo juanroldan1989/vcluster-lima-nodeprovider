@@ -4,7 +4,7 @@
 
 # Lima NodeProvider for vCluster
 
-A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS and experimentally on Linux x86_64.
+A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS and Linux. Linux is supported on Ubuntu 24.04 x86_64 with Lima/QEMU/KVM.
 
 [![test](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml)
 [![acceptance: planned](https://img.shields.io/badge/acceptance-planned-lightgrey)](ROADMAP.md)
@@ -17,7 +17,7 @@ A community Lima NodeProvider for vCluster Platform that dynamically provisions 
 
 ## 📌 Project status
 
-**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The macOS Apple Silicon/VZ path has prior live validation. Experimental Ubuntu 24.04 x86_64/QEMU/KVM validation has passed Platform-Pod connectivity, single-tenant autoscaling, cross-worker networking, helper restart recovery, managed tenant teardown, and a two-tenant shared-capacity/slot-reuse check. The macOS offline regression job passed on GitHub Actions; a live MacBook/VZ regression, Linux service persistence across logout/reboot and other Linux version combinations remain open. See the [Linux autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) and [roadmap](ROADMAP.md). There is no packaged release yet.
+**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The supported host profiles are macOS Apple Silicon/VZ and Ubuntu 24.04 x86_64/Lima QEMU/KVM. Other Linux distributions, architectures and unlisted version combinations are outside the validated compatibility scope. Managed Lima worker VMs do not automatically start after an Ubuntu host reboot; see the separate [worker startup limitation](docs/installation.md#linux-worker-vm-startup-after-host-reboot). There is no packaged release yet. See the [validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md).
 
 Live validation scaled a tenant from one to two managed VMs, then returned to one as application demand fell. Tenant deletion removed its remaining VM and ownership record. The [tenant autoscaling example](examples/autoscaling/README.md) provides the workload, shared capacity budget, observation commands and managed teardown instructions. See the [worker validation record](docs/installation.md#validation-record), [autoscaling validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining release work.
 
@@ -49,7 +49,7 @@ The intended audience is platform engineers, vCluster users and people building 
 
 ## 🧭 Scope
 
-The established implementation targets macOS on Apple Silicon, Lima's VZ backend and Ubuntu ARM64 guests. An experimental profile targets Ubuntu 24.04 x86_64, Lima QEMU/KVM and Ubuntu x86_64 guests. Other Linux distributions/architectures and unlisted version combinations require separate validation.
+Supported profiles are macOS on Apple Silicon with Lima VZ and Ubuntu ARM64 guests, and Ubuntu 24.04 x86_64 with Lima QEMU/KVM and Ubuntu x86_64 guests. Other Linux distributions, architectures and unlisted version combinations require separate validation.
 
 The initial release focuses on one trusted local host and development use. Production hosting, a general-purpose remote VM service, multiple hosts and support for every Lima configuration are outside the initial scope.
 
@@ -166,7 +166,7 @@ Follow the [autoscaling walkthrough](examples/autoscaling/README.md) to reproduc
 
 | Component | Requirement |
 | --- | --- |
-| Host | macOS Apple Silicon is the established path; Ubuntu 24.04 x86_64 with QEMU/KVM is experimentally validated. |
+| Host | macOS Apple Silicon, or Ubuntu 24.04 x86_64 with Lima QEMU/KVM. |
 | Local tools | Python 3.11 or newer, OpenSSL and Lima; Linux also needs accessible `/dev/kvm` and QEMU. |
 | Host cluster | A running Kubernetes cluster accessible with `kubectl`. |
 | vCluster Platform | Required for Platform-managed NodeClaims and Terraform NodeProviders. Auto Nodes and Terraform Node Provider are available in the no-cost Free tier; it requires Platform activation/account connectivity but no paid license, trial or credit card. |
@@ -220,7 +220,7 @@ The tests use temporary state and a fake Lima executable. They do not start VMs,
 
 ### Validation and compatibility
 
-The original prototype used Platform 4.12.1, vCluster 0.37.1 and Lima 2.1.0 on macOS ARM64. Linux live validation is recorded in the [autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance); the tested version matrix remains a release milestone.
+The [compatibility record](docs/autoscaling-validation.md) lists the validated macOS and Ubuntu Linux profiles and their component versions. Other combinations are not yet validated.
 
 Review the [roadmap](ROADMAP.md) for remaining work or follow the [contribution guide](CONTRIBUTING.md) to help.
 
