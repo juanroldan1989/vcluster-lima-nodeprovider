@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   offline-tests:
-    name: Python ${{ matrix.python }} offline tests
+    name: Linux Python ${{ matrix.python }} offline tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:

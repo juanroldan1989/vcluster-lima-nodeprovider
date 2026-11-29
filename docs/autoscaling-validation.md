@@ -50,6 +50,45 @@ Times are relative to the start of this test and were sampled roughly every eigh
 
 The retained VM matches the test results above.
 
+## MacBook VZ regression after cross-platform changes
+
+**Test date:** 2026-11-29. **Result: passed for fresh setup, worker creation/readiness, scale-up, automatic scale-down consolidation and Platform-managed tenant cleanup.** The first run did not observe consolidation before tenant teardown; a focused follow-up left the scaled-down tenant running and confirmed Karpenter removed the empty worker.
+
+| Component | Tested configuration |
+| --- | --- |
+| Host / Lima | macOS Apple Silicon ARM64 / Lima 2.1.0 with VZ |
+| Host Kubernetes | k3d with K3s `v1.33.6+k3s1`; three Ready nodes |
+| vCluster Platform / CLI | Platform 5.0.0 / CLI 0.37.4 |
+| Tenant chart / Kubernetes | 0.37.4 / v1.36.5 |
+| Tenants / project / connected cluster | `lima-mac-smoke`, then `lima-mac-consolidation` / `default` / `loft-cluster` |
+| Worker profile | Ubuntu 22.04.5 ARM64, 1 CPU / 2Gi RAM / 30Gi disk |
+| Shared / tenant caps | Two / two workers |
+| Helper endpoint | Docker Desktop host endpoint on port 18444; port 18443 was occupied by an unrelated local process |
+
+### Initial regression and focused follow-up
+
+1. Confirmed the Apple Silicon host and existing Lima VZ support. The newly installed hosted Platform endpoint loaded in the browser, the host cluster was Ready and Platform reported the connected `loft-cluster`.
+2. Prepared a fresh provider with two shared slots and a two-worker tenant pool. Started the helper, passed authenticated TLS connectivity from the actual Platform deployment and deployed the NodeProvider and template. The provider was Available with no claims.
+3. Created `lima-mac-smoke` through Platform. Its first ARM64 worker reached Kubernetes `Ready`; the one-replica nginx Deployment became Ready on that worker.
+4. Scaled nginx to two replicas. A second ARM64 VZ VM joined, both workers reached `Ready` and the two Ready Pods ran on distinct workers. Platform reported two Available NodeClaims and the helper recorded both bootstraps complete.
+5. In this initial run, scaled nginx back to one Ready replica. Both workers were still present at the time of inspection, so the tenant was deleted through Platform without claiming scale-down success. Platform removed both claims, both ownership records and both VMs.
+6. Created a fresh tenant, `lima-mac-consolidation`, and repeated the one-to-two scale-up. Both nginx replicas became Ready on separate workers. Scaled back to one; the surviving replica remained Ready on `vclima-506c3cadf2a44474ed66d294`. The other worker, `vclima-ee847437bd2834154049341d`, had only DaemonSet Pods. Its Karpenter NodeClaim became `Consolidatable=True`; Karpenter then emitted `DisruptionTerminating` with reason `Empty` and initiated deletion. No Node, NodeClaim or VM was manually deleted.
+7. Confirmed the empty worker's tenant Node, Karpenter NodeClaim `lima-workers-dynamic-lqjc9`, Platform NodeClaim `lima-mac-consolidation-dcts6`, helper ownership record and exact Lima VM were removed while nginx stayed Ready on the retained worker. Deleted the focused tenant through Platform; its remaining claim, record and VM were also removed. The provider stayed Available with zero claims and a two-worker capacity setting.
+
+| Focused follow-up stage | Ready nginx replicas | Ready workers | Platform claims | Ownership records | Managed VMs |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 1 | 1 | 1 | 1 | 1 |
+| Scaled up | 2 | 2 | 2 | 2 | 2 |
+| Automatic empty-worker consolidation | 1 | 1 | 1 | 1 | 1 |
+| Tenant deleted through Platform | — | 0 | 0 | 0 | 0 |
+
+| Focused worker VM | Platform claim | Karpenter NodeClaim | Result |
+| --- | --- | --- | --- |
+| `vclima-506c3cadf2a44474ed66d294` | `lima-mac-consolidation-6vqrn` | Retained | nginx remained Ready here. |
+| `vclima-ee847437bd2834154049341d` | `lima-mac-consolidation-dcts6` | `lima-workers-dynamic-lqjc9` | Removed automatically after Karpenter marked the empty worker consolidatable. |
+
+**Scope and remaining checks:** This confirms the post-change macOS VZ create/bootstrap/readiness path, two-worker scale-up, automatic empty-worker consolidation after scale-down, authenticated Platform connectivity and managed deletion of tenant claims and VMs. macOS multi-tenant behavior, Linux service persistence across logout/reboot and other compatibility combinations remain open; Linux support remains experimental.
+
 ## Linux Ubuntu/QEMU end-to-end acceptance
 
 **Test date:** 2026-11-29. **Result: passed for the tested single-tenant lifecycle.** This is experimental Linux validation, not a complete supported compatibility commitment.
