@@ -169,10 +169,10 @@ Follow the [autoscaling walkthrough](examples/autoscaling/README.md) to reproduc
 | Mac | macOS on Apple Silicon. |
 | Local tools | Python 3.11 or newer, OpenSSL and Lima. |
 | Host cluster | A running Kubernetes cluster accessible with `kubectl`. |
-| vCluster Platform | Auto Nodes and Terraform NodeProvider features available under your upstream license or trial. |
+| vCluster Platform | Required for Platform-managed NodeClaims and Terraform NodeProviders. Auto Nodes and Terraform Node Provider are available in the no-cost Free tier; it requires Platform activation/account connectivity but no paid license, trial or credit card. |
 | Platform access | Administrator permissions for installation and a logged-in vCluster CLI. |
 
-See the [installation prerequisites](docs/installation.md#prerequisites) for networking and project access requirements. This project does not install or grant licenses for upstream products.
+See the [installation prerequisites](docs/installation.md#prerequisites) for networking and project access requirements. Standalone OSS vCluster needs no Platform connection, but this repository's provider integration depends on Platform APIs; the official [Free tier](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free) can be used without payment or a credit card.
 
 ### 2. Prepare and deploy the provider
 

@@ -24,7 +24,7 @@ Use the Linux path only for implementation testing until the networking and live
 - Python 3.11 or newer, OpenSSL and Lima installed on the Mac.
 - `limactl` available in `PATH`, or an explicit `--limactl` path.
 - A running host Kubernetes cluster reachable with `kubectl`; macOS defaults to `k3d-host-cluster`, while Linux uses the current kubectl context unless `--context` is supplied.
-- vCluster Platform with Auto Nodes and Terraform NodeProvider features available under your upstream license or trial. This project does not grant those entitlements.
+- vCluster Platform installed and connected to this cluster. The official plan matrix lists Private Nodes Auto Nodes and Terraform Node Provider in the no-cost Free tier; Free activation requires a vCluster Platform account/connectivity, but no paid license, trial or credit card. The standalone OSS vCluster does not need Platform, but it does not provide this Platform-managed NodeProvider workflow. See [Open Source vs Free tier](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free) and the [Free tier feature matrix](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free#feature-comparison-by-license-plan).
 - Platform administrator access to create NodeProviders, tenant templates and credential Secrets.
 - The vCluster CLI logged into Platform, with permission to create and delete tenants in your chosen project. That project must allow the template ID you install.
 - Platform able to reach the Mac helper over HTTPS and Lima guests able to reach Platform's registration endpoint.
