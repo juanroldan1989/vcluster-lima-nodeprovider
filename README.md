@@ -27,11 +27,13 @@ This is an independent community project, maintained by [Juan Roldan](https://gi
 
 ## 💡 Why this project?
 
-vCluster Auto Nodes can request private workers as application demand grows. Lima provides Linux VMs on a local machine. This project connects the two so platform engineers can explore the private-worker lifecycle locally, without provisioning cloud worker VMs.
+vCluster Auto Nodes can request private workers as application demand grows.
+
+Lima provides Linux VMs on a local machine.
+
+This project connects the two so platform engineers can explore the private-worker lifecycle locally, without provisioning cloud worker VMs.
 
 The important execution boundary is between OpenTofu running inside vCluster Platform and `limactl` running under the trusted developer account on the VM host. A local HTTPS helper bridges that boundary and associates each VM with its tenant and NodeClaim.
-
-The intended audience is platform engineers, vCluster users and people building reproducible local Kubernetes labs.
 
 <a name="goals"></a>
 
@@ -40,10 +42,7 @@ The intended audience is platform engineers, vCluster users and people building 
 - Provision Lima VMs in response to vCluster Platform NodeClaims and register them as tenant workers.
 - Help platform engineers learn dynamic VM provisioning on their own machine without cloud VM charges.
 - Support workload-driven scale-up and removal of unneeded workers through vCluster Auto Nodes.
-- Preserve stable worker identity across retries and delete only VMs owned by this integration.
-- Provide explicit worker sizing and shared capacity controls suitable for a local development host.
 - Make bootstrap progress, failures, recovery and cleanup understandable.
-- Provide a reproducible installation, a tenant autoscaling example and documented compatibility.
 
 <a name="scope"></a>
 
