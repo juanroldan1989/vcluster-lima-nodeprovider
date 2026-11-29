@@ -87,7 +87,15 @@ The retained VM matches the test results above.
 | `vclima-506c3cadf2a44474ed66d294` | `lima-mac-consolidation-6vqrn` | Retained | nginx remained Ready here. |
 | `vclima-ee847437bd2834154049341d` | `lima-mac-consolidation-dcts6` | `lima-workers-dynamic-lqjc9` | Removed automatically after Karpenter marked the empty worker consolidatable. |
 
-**Scope and remaining checks:** This confirms the post-change macOS VZ create/bootstrap/readiness path, two-worker scale-up, automatic empty-worker consolidation after scale-down, authenticated Platform connectivity and managed deletion of tenant claims and VMs. macOS multi-tenant behavior, Linux service persistence across logout/reboot and other compatibility combinations remain open; Linux support remains experimental.
+**Scope and remaining checks:** This confirms the post-change macOS VZ create/bootstrap/readiness path, two-worker scale-up, automatic empty-worker consolidation after scale-down, authenticated Platform connectivity and managed deletion of tenant claims and VMs. macOS multi-tenant behavior is separately validated below. Linux service persistence across logout/reboot and other compatibility combinations remain open; Linux support remains experimental.
+
+### MacBook multi-tenant shared-capacity regression
+
+**Test date:** 2026-11-29. **Result: passed for the configured two-worker shared limit, tenant-scoped deletion and capacity reuse.**
+
+Created `lima-mac-multi-a` and `lima-mac-multi-b` through Platform. Each received one Ready ARM64 VZ worker, filling the shared provider and helper cap of two. Deleted tenant A through Platform: its tenant, Platform NodeClaim, helper ownership record and exact VM disappeared, while tenant B and its worker stayed Ready with their claim, record and VM intact. Created `lima-mac-multi-c`; it received a Ready worker in the freed slot while tenant B remained Ready, returning the shared inventory to exactly two. Deleted tenants B and C through Platform and confirmed no test tenants, claims, ownership records or Lima VMs remained. The provider stayed Available.
+
+This verifies macOS tenant isolation for managed deletion and reuse of shared capacity. It does not test that an additional tenant is denied while both slots are occupied, nor larger concurrent workloads or multi-tenant autoscaling/consolidation interactions.
 
 ## Linux Ubuntu/QEMU end-to-end acceptance
 
@@ -123,7 +131,30 @@ Linux `prepare` used the current kubectl context and discovered the unique IPv4 
 
 The provider and helper both had a shared cap of two; each tenant pool also allowed two workers. Created `linux-shared-a` and `linux-shared-b` in the Default project. Each received one Ready worker, producing exactly two Available Platform NodeClaims, two helper ownership records and two Running QEMU VMs. Deleted `linux-shared-a` through Platform: its claim, record and exact VM disappeared while `linux-shared-b` remained Ready and owned its worker. Created `linux-shared-c` afterward; it used the released capacity slot and also received a Ready worker, again bringing the shared inventory to exactly two. Deleted both remaining tenants through Platform and confirmed no claims, ownership records or Lima instances remained.
 
-This verifies the shared-capacity and cleanup/reuse contract across separate tenants on the tested Linux profile. It does not exercise a third concurrent tenant being denied while both slots are occupied, nor macOS cross-tenant regression. Systemd persistence across logout/reboot and other compatibility combinations remain open.
+This verifies the shared-capacity and cleanup/reuse contract across separate tenants on the tested Linux profile. It does not exercise a third concurrent tenant being denied while both slots are occupied. Systemd persistence across logout/reboot and other compatibility combinations remain open.
+
+## Linux systemd persistence across logout/reboot — pending live acceptance
+
+No logout or reboot acceptance has been run. The existing Linux test restarted the helper service while a QEMU worker was live; it did not end the user's login session or reboot the Linux host. The generated systemd unit is a **user** service. Starting at boot or after the last logout depends on systemd lingering for that account. A Linux host is required; macOS LaunchAgent checks are not a substitute.
+
+Run this only on the documented Ubuntu reference host, during a maintenance window, with a way to regain host access after reboot. Keep Platform and its connected Kubernetes cluster reachable independently of the Linux host. Use a disposable tenant with one Ready worker and retain the same prepared `.local/` state throughout the test.
+
+### Before logout
+
+1. Confirm `loginctl show-user "$(id -un)" -p Linger` reports `Linger=yes`. If lingering is disabled, configure it through the host administrator's approved process before testing; do not silently change host login policy.
+2. Read the generated unit name without printing the rest of private configuration: `unit=$(jq -r '.systemd_unit' .local/config.json)`.
+3. Confirm `systemctl --user is-enabled "$unit"` and `systemctl --user is-active "$unit"` both succeed, then run `./setup.sh check` and `./setup.sh status`.
+4. Record non-secret baselines: tenant Node is Ready; its Platform NodeClaim is Available; the helper ownership record maps that claim to a VM; and `limactl list` reports the VM Running. Do not capture private records, credential-bearing logs or kubeconfigs in shared evidence.
+
+### Logout check
+
+Log out of **all** sessions for the test account, then reconnect. Before running `./setup.sh start` or manually starting Lima, check the user unit is still enabled and active, run `./setup.sh check`, and compare tenant Node readiness, Platform claim, ownership record and Lima VM status with the baseline. This verifies unattended user-manager persistence rather than an interactive service start.
+
+### Reboot check
+
+After the logout check passes, arrange an approved host reboot and regain access. Do not run `./setup.sh start`, `limactl start`, or otherwise repair the worker before collecting the first post-boot observations. Check lingering, unit enabled/active state, `./setup.sh check`, `./setup.sh status`, tenant Node readiness, claim, ownership record and Lima VM inventory.
+
+Record helper auto-start and worker/tenant continuity as separate results. **Helper persistence passes** only if the enabled user unit starts without an interactive `start` and authenticated health/connectivity succeeds. **Worker continuity passes** only if the same managed VM is Running, its claim/ownership remain consistent and the tenant Node returns Ready without manual VM intervention. If the helper is active but the VM is Stopped or the Node remains NotReady, report helper persistence as passed and worker continuity as failed/inconclusive; do not claim end-to-end persistence. Preserve state and use the normal Platform-managed recovery/teardown path afterward.
 
 ## Screenshot references
 
