@@ -99,6 +99,10 @@ This verifies macOS tenant isolation for managed deletion and reuse of shared ca
 
 **Follow-up acceptance still needed:** with tenants A and B each holding one Ready worker at the shared cap of two, create tenant C. Verify the shared inventory never exceeds two and C does not receive a Ready worker while both slots are occupied. Record the Platform claim/tenant conditions and non-secret events that explain the capacity rejection or pending request. Delete A through Platform; verify B stays Ready and C can then receive a Ready worker in the released slot. Finally delete B and C through Platform and confirm no claims, ownership records or VMs remain. Do not manually delete a claim or VM during this check.
 
+**Test date:** 2026-11-29. **Result: passed for the configured two-worker cap.** Tenants `lima-mac-cap-a` and `lima-mac-cap-b` each reached one Ready worker, producing exactly two Available Platform claims, two helper ownership records and two Running VZ VMs. Created `lima-mac-cap-c` while both slots were occupied. It received no tenant worker, no third Platform claim and no third helper VM; its system Pods stayed Pending. Karpenter reported `NoCompatibleInstanceTypes` while the pool's two workers consumed the supported type capacity. Deleted tenant A through Platform; its claim and VM disappeared, tenant B remained Ready, and tenant C then received a Pending claim followed by a Ready ARM64 worker. The inventory returned to exactly two. Deleted tenants B and C through Platform; the provider remained Available with no claims, ownership records, tenants or Lima instances.
+
+This verifies the configured two-slot ceiling, observable scale-out blocking at capacity and capacity reuse after managed deletion. It is not a test of arbitrary request patterns, multiple worker shapes or larger shared limits.
+
 ## Linux Ubuntu/QEMU end-to-end acceptance
 
 **Test date:** 2026-11-29. **Result: passed for the tested single-tenant lifecycle.** This is experimental Linux validation, not a complete supported compatibility commitment.
