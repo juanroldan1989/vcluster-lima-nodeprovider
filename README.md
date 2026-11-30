@@ -2,57 +2,47 @@
   <img src="docs/images/vcluster-plus-lima.png" alt="vCluster and Lima" width="640">
 </p>
 
-# Lima NodeProvider for vCluster
+<h1 align="center">Lima NodeProvider for vCluster</h1>
 
-A community Lima NodeProvider for vCluster Platform that dynamically provisions and removes local private-worker VMs on macOS and Linux. Linux is supported on Ubuntu 24.04 x86_64 with Lima/QEMU/KVM.
+<p align="center">
+  A community vCluster Platform NodeProvider that provisions and removes local Lima worker VMs.
+</p>
 
-[![test](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml)
-[![acceptance: planned](https://img.shields.io/badge/acceptance-planned-lightgrey)](ROADMAP.md)
-[![lint](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/lint.yml)
-[![security](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml)
+<p align="center">
+  <a href="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml"><img src="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/test.yml/badge.svg?branch=main&label=CI%20Pipeline" alt="CI Pipeline status"></a>
+  <a href="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/lint.yml"><img src="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/lint.yml/badge.svg?branch=main" alt="Lint workflow status"></a>
+  <a href="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml"><img src="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml/badge.svg?branch=main" alt="Security workflow status"></a>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-blue" alt="Python 3.11 or newer">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/acceptance-planned-lightgrey" alt="Live acceptance automation is planned"></a>
+  <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Ubuntu%20Linux-lightgrey" alt="Platforms: macOS and Ubuntu Linux">
+</p>
 
-[Goals](#goals) · [Architecture](#architecture) · [Autoscaling example](examples/autoscaling/README.md) · [Showcase videos](#showcase-videos) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+<p align="center">
+  <a href="#features">Features</a> · <a href="#goals">Goals</a> · <a href="#project-status">Project status</a> · <a href="#architecture">Architecture</a> · <a href="examples/autoscaling/README.md">Autoscaling</a> · <a href="#showcase">Showcase</a> · <a href="#getting-started">Getting started</a> · <a href="#checks">Checks</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
+</p>
+
+<a name="features"></a>
+
+## Features
+
+- Provision Lima VMs in response to vCluster Platform NodeClaims and register them as tenant workers.
+- Support workload-driven scale-up and removal of unneeded workers through vCluster Auto Nodes.
+- Bridge Platform's OpenTofu execution to trusted host-side `limactl` operations through a local authenticated HTTPS helper that associates each VM with its tenant and NodeClaim.
+- Let vCluster Auto Nodes and its built-in Karpenter handle scheduling and consolidation while this project manages Lima workers; tenant networking, shared endpoints and persistent storage remain application configuration.
+
+<a name="goals"></a>
+
+## Goals
+
+- Help platform engineers learn dynamic VM provisioning on their own machine without cloud VM charges.
+- Make bootstrap progress, failures, recovery and cleanup understandable.
 
 <a name="project-status"></a>
 
 ## 📌 Project status
 
-**Early development.** The repository contains the authenticated helper, guest bootstrap adapter, OpenTofu node module, Platform manifests and setup commands. The supported host profiles are macOS Apple Silicon/VZ and Ubuntu 24.04 x86_64/Lima QEMU/KVM. Other Linux distributions, architectures and unlisted version combinations are outside the validated compatibility scope. Managed Lima worker VMs do not automatically start after an Ubuntu host reboot; see the separate [worker startup limitation](docs/installation.md#linux-worker-vm-startup-after-host-reboot). There is no packaged release yet. See the [validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md).
-
-Live validation scaled a tenant from one to two managed VMs, then returned to one as application demand fell. Tenant deletion removed its remaining VM and ownership record. The [tenant autoscaling example](examples/autoscaling/README.md) provides the workload, shared capacity budget, observation commands and managed teardown instructions. See the [worker validation record](docs/installation.md#validation-record), [autoscaling validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining release work.
-
-This is an independent community project, maintained by [Juan Roldan](https://github.com/juanroldan1989). It is not an official vCluster or Lima distribution.
-
-<a name="why-this-project"></a>
-
-## 💡 Why this project?
-
-vCluster Auto Nodes can request private workers as application demand grows.
-
-Lima provides Linux VMs on a local machine.
-
-This project connects the two so platform engineers can explore the private-worker lifecycle locally, without provisioning cloud worker VMs.
-
-The important execution boundary is between OpenTofu running inside vCluster Platform and `limactl` running under the trusted developer account on the VM host. A local HTTPS helper bridges that boundary and associates each VM with its tenant and NodeClaim.
-
-<a name="goals"></a>
-
-## 🎯 Goals
-
-- Provision Lima VMs in response to vCluster Platform NodeClaims and register them as tenant workers.
-- Help platform engineers learn dynamic VM provisioning on their own machine without cloud VM charges.
-- Support workload-driven scale-up and removal of unneeded workers through vCluster Auto Nodes.
-- Make bootstrap progress, failures, recovery and cleanup understandable.
-
-<a name="scope"></a>
-
-## 🧭 Scope
-
-Supported profiles are macOS on Apple Silicon with Lima VZ and Ubuntu ARM64 guests, and Ubuntu 24.04 x86_64 with Lima QEMU/KVM and Ubuntu x86_64 guests. Other Linux distributions, architectures and unlisted version combinations require separate validation.
-
-The initial release focuses on one trusted local host and development use. Production hosting, a general-purpose remote VM service, multiple hosts and support for every Lima configuration are outside the initial scope.
-
-Auto Nodes and its built-in Karpenter make scheduling and consolidation decisions. This integration supplies the Lima worker lifecycle; it does not implement a new autoscaler. Tenant application connectivity, shared model endpoints and persistent storage require their own configuration.
+**Early development.** This independent community project provides an authenticated helper, guest bootstrap adapter, OpenTofu module, Platform manifests and setup commands for local Lima workers. It targets single-host local development, with validated profiles for macOS Apple Silicon/VZ and Ubuntu 24.04 x86_64/QEMU/KVM. Live tests demonstrate workload-driven scaling, consolidation and Platform-managed cleanup; the [autoscaling example](examples/autoscaling/README.md) shows how to reproduce them. There is no packaged release yet. See the [validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining work.
 
 <a name="architecture"></a>
 
@@ -117,9 +107,9 @@ flowchart TB
     platform -->|Authenticated HTTPS| local
 ```
 
-<a name="showcase-videos"></a>
+<a name="showcase"></a>
 
-## 🎬 Showcase videos
+## 🎬 Showcase
 
 **This project fills the blue “Node Manager (or Cloud Provider)” role below, using Lima VMs on the local host.** The videos below show the previously validated Mac workflow.
 
@@ -229,10 +219,10 @@ Review the [roadmap](ROADMAP.md) for remaining work or follow the [contribution 
 
 | Badge | What it covers |
 | --- | --- |
-| Test | The offline suite on Python 3.11 through 3.14 plus a real OpenTofu/HTTPS lifecycle test using fake Lima. |
-| Acceptance | Planned: automated real-worker creation, registration, scale-down and VM cleanup. |
-| Lint | Ruff checks plus source syntax, local documentation links and text formatting. |
-| Security | Bandit scans the helper for medium- and high-severity Python findings. This is a static check, not a security certification. |
+| Test | Offline unit tests on Ubuntu with Python 3.11–3.14 and macOS with Python 3.13, plus an OpenTofu/HTTPS lifecycle integration using fake Lima. These tests do not create real VMs. |
+| Acceptance | Planned: automated live worker creation, registration, scale-down and VM cleanup. Manual live validation is recorded in [docs/autoscaling-validation.md](docs/autoscaling-validation.md). |
+| Lint | Ruff checks Python code; the repository checker validates syntax, local Markdown links, image references and text formatting. |
+| Security | Bandit scans helper code for medium-severity and higher Python findings. This static scan is not a security certification. |
 
 The test, lint and security badges display this repository's latest workflow result on `main`. They will show a result after the workflows are pushed and run on GitHub; local checks do not set their status. The acceptance badge remains marked planned until automated live acceptance tests exist. See [CONTRIBUTING.md](CONTRIBUTING.md#running-lint-and-security-checks) for local commands.
 

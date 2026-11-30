@@ -88,6 +88,7 @@ Exit criterion: developers can install the provider on the documented macOS and 
 
 ## Phase 7 — Experimental release
 
+- [ ] Prioritize clear prerequisite communication and easy installation for developers: publish a tagged GitHub release with platform-specific assets and checksums, then provide an install path (such as a Homebrew tap) that keeps configuration, credentials and ownership state outside replaceable install directories. Installation must clearly state the required Platform/cluster access, Lima and host virtualization prerequisites, supported OS profiles, Linux worker reboot limitation and managed teardown steps. A standalone self-contained binary is optional follow-up only if it materially reduces setup burden without obscuring these requirements.
 - [ ] Publish a tested compatibility matrix and remaining limitations.
 - [ ] Improve provisioning progress and actionable failure diagnostics.
 - [ ] Verify interrupted bootstrap, missing-VM recovery, helper restarts and ownership preservation.
