@@ -14,12 +14,11 @@
   <a href="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml"><img src="https://github.com/juanroldan1989/vcluster-lima-nodeprovider/actions/workflows/security.yml/badge.svg?branch=main" alt="Security workflow status"></a>
   <img src="https://img.shields.io/badge/Python-3.11%2B-blue" alt="Python 3.11 or newer">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
-  <a href="ROADMAP.md"><img src="https://img.shields.io/badge/acceptance-planned-lightgrey" alt="Live acceptance automation is planned"></a>
   <img src="https://img.shields.io/badge/Platforms-macOS%20%7C%20Ubuntu%20Linux-lightgrey" alt="Platforms: macOS and Ubuntu Linux">
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> · <a href="#goals">Goals</a> · <a href="#project-status">Project status</a> · <a href="#architecture">Architecture</a> · <a href="examples/autoscaling/README.md">Autoscaling</a> · <a href="#showcase">Showcase</a> · <a href="#getting-started">Getting started</a> · <a href="#checks">Checks</a> · <a href="CONTRIBUTING.md">Contributing</a> · <a href="SECURITY.md">Security</a>
+  <a href="#features">Features</a> · <a href="#goals">Goals</a> · <a href="#project-status">Project status</a> · <a href="#architecture">Architecture</a> · <a href="examples/autoscaling/README.md">Autoscaling</a> · <a href="#showcase">Showcase</a> · <a href="#getting-started">Getting started</a> · <a href="#checks">Checks</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <a name="features"></a>
