@@ -82,14 +82,14 @@ Linux is supported on Ubuntu 24.04 x86_64 with Lima/QEMU/KVM, alongside the macO
 - [ ] Verify systemd user-service behavior after all sessions log out with lingering enabled. The helper has started after a host reboot; worker VM auto-start is a separate limitation and is not implied by this check. See the [Linux persistence record](docs/autoscaling-validation.md#linux-systemd-persistence-across-logoutreboot--partially-validated).
 - [x] Repeat the tenant autoscaling example on the reference Linux host: fresh setup, Ready workers, nginx placement, dynamic scale-up, empty-worker scale-down and actual VM deletion during teardown. See the [Linux autoscaling validation record](docs/autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance).
 - [x] Include Linux service definitions, configuration, examples and tests in this repository. Document Linux prerequisites, installation, troubleshooting and cleanup without requiring files or custom resources from another project.
-- [ ] Publish the tested compatibility matrix for the supported macOS and Ubuntu Linux profiles; list unvalidated combinations and the separate Linux worker VM auto-start limitation.
+- [x] Publish the tested compatibility matrix for the supported macOS and Ubuntu Linux profiles; list unvalidated combinations and the separate Linux worker VM auto-start limitation. See the [compatibility matrix](docs/compatibility.md).
 
 Exit criterion: developers can install the provider on the documented macOS and Ubuntu Linux profiles, reproduce the tenant autoscaling example and confirm managed VM cleanup. The compatibility record states exact tested profiles, unvalidated combinations and operational limitations.
 
 ## Phase 7 — Experimental release
 
 - [ ] Prioritize clear prerequisite communication and easy installation for developers: publish a tagged GitHub release with platform-specific assets and checksums, then provide an install path (such as a Homebrew tap) that keeps configuration, credentials and ownership state outside replaceable install directories. Installation must clearly state the required Platform/cluster access, Lima and host virtualization prerequisites, supported OS profiles, Linux worker reboot limitation and managed teardown steps. A standalone self-contained binary is optional follow-up only if it materially reduces setup burden without obscuring these requirements.
-- [ ] Publish a tested compatibility matrix and remaining limitations.
+- [x] Publish a tested compatibility matrix and remaining limitations. See the [compatibility matrix](docs/compatibility.md).
 - [ ] Improve provisioning progress and actionable failure diagnostics.
 - [ ] Verify interrupted bootstrap, missing-VM recovery, helper restarts and ownership preservation.
 - [ ] Review the helper's authentication and handling of registration credentials.

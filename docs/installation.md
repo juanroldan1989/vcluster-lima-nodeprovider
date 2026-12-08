@@ -1,10 +1,10 @@
 # Install the Lima NodeProvider
 
-This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. Supported profiles are macOS Apple Silicon with Lima VZ and Ubuntu ARM64 guests, and Ubuntu 24.04 x86_64 with Lima QEMU/KVM. Other Linux distributions, architectures and unlisted version combinations are outside the validated compatibility scope. See [Linux support](#linux-support) and the separate [worker VM startup limitation](#linux-worker-vm-startup-after-host-reboot).
+This guide installs the provider into an existing vCluster Platform. It does not install Platform or a host Kubernetes cluster. The tested reference profiles are macOS Apple Silicon with Lima VZ and Ubuntu ARM64 guests, and Ubuntu 24.04 x86_64 with Lima QEMU/KVM. See the [compatibility matrix](compatibility.md) for exact versions and unvalidated combinations, [Linux support](#linux-support), and the separate [worker VM startup limitation](#linux-worker-vm-startup-after-host-reboot).
 
 ## Linux support
 
-Linux is supported on Ubuntu 24.04 LTS x86_64 with Lima's QEMU backend, KVM and Ubuntu x86_64 worker guests. Other Linux distributions, architectures and unlisted version combinations require separate validation. See the [compatibility record](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) for the tested profile.
+Linux is supported on the tested Ubuntu 24.04 x86_64 profile with Lima's QEMU backend, KVM and Ubuntu x86_64 worker guests. Other Linux distributions, architectures and unlisted version combinations require separate validation. See the [compatibility matrix](compatibility.md) for the tested versions and the [Linux acceptance record](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) for details.
 
 ## Linux worker VM startup after host reboot
 

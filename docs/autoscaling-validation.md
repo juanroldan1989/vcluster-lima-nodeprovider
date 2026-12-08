@@ -1,6 +1,6 @@
 # Autoscaling validation record
 
-This record accompanies the [tenant autoscaling example](../examples/autoscaling/README.md). It documents workload-driven scale-up and occupied-worker consolidation for `lima-demo-a`. Hosted acceptance automation and a supported version matrix remain release work.
+This record accompanies the [tenant autoscaling example](../examples/autoscaling/README.md). It documents workload-driven scale-up and occupied-worker consolidation for `lima-demo-a`, along with later macOS and Linux acceptance runs. See the [compatibility matrix](compatibility.md) for the tested profiles and support boundaries; this record retains detailed observations and validation scope.
 
 ## Occupied-worker consolidation
 

@@ -208,7 +208,7 @@ The tests use temporary state and a fake Lima executable. They do not start VMs,
 
 ### Validation and compatibility
 
-The [compatibility record](docs/autoscaling-validation.md) lists the validated macOS and Ubuntu Linux profiles and their component versions. Other combinations are not yet validated.
+The [compatibility matrix](docs/compatibility.md) lists the exact tested macOS and Ubuntu Linux profiles, component versions, unvalidated combinations and Linux worker-reboot limitation. Detailed observations are in the [validation record](docs/autoscaling-validation.md).
 
 Review the [roadmap](ROADMAP.md) for remaining work or follow the [contribution guide](CONTRIBUTING.md) to help.
 

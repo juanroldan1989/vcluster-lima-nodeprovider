@@ -1,0 +1,17 @@
+# Compatibility matrix
+
+**Last reviewed:** 2026-12-08. The profiles below are the exact host and component combinations exercised in live end-to-end validation. They are tested reference profiles, not a promise that every combination of the listed component versions is interchangeable. Combinations not listed remain unvalidated.
+
+| Profile | Tested host and VM backend | Host Kubernetes and Platform | Tenant CLI, chart and Kubernetes | Worker guest | Live validation |
+| --- | --- | --- | --- | --- | --- |
+| macOS Apple Silicon | Apple Silicon ARM64; macOS release was not recorded; Lima 2.1.0 with VZ | k3d host cluster with K3s `v1.33.6+k3s1`; vCluster Platform 5.0.0 | CLI 0.37.4; chart 0.37.4; tenant Kubernetes `v1.36.5` | Ubuntu 22.04.5 ARM64; 1 CPU, 2 GiB RAM, 30 GiB disk | 2026-11-29: fresh provider setup, worker create/readiness, scale-up, automatic empty-worker consolidation, managed teardown, shared-capacity denial and reuse. See [MacBook VZ regression](autoscaling-validation.md#macbook-vz-regression-after-cross-platform-changes) and [multi-tenant capacity regression](autoscaling-validation.md#macbook-multi-tenant-shared-capacity-regression). |
+| Ubuntu Linux x86_64 | Ubuntu 24.04.5 x86_64, kernel `6.8.0-151-generic`; Lima 2.3.0 with QEMU 11.1.3 and KVM | K3s `v1.37.2+k3s1`; vCluster Platform 5.0.0 Free tier; Helm 3.22.1 | CLI 0.38.0; chart 0.37.4; tenant Kubernetes `v1.36.5` | Ubuntu 22.04.5 x86_64, kernel `5.15.0-198-generic`; containerd 2.2.3; 1 CPU, 2 GiB RAM, 30 GiB disk | 2026-11-29: fresh setup, worker create/readiness, scale-up, cross-worker networking, automatic empty-worker consolidation, helper restart, managed teardown and shared-capacity reuse. See [Linux end-to-end acceptance](autoscaling-validation.md#linux-ubuntuqemu-end-to-end-acceptance) and [Linux shared-capacity check](autoscaling-validation.md#linux-cross-tenant-shared-capacity-check). |
+
+## Support boundary and unvalidated combinations
+
+- The supported Linux reference profile is Ubuntu 24.04 x86_64 with Lima/QEMU/KVM. Other Linux distributions, Linux ARM64, other host architectures, and unlisted Ubuntu, kernel, Lima, QEMU, K3s, Platform, CLI, chart or guest versions have not been validated.
+- The macOS live profile is Apple Silicon ARM64 with Lima VZ. The macOS release used for validation was not recorded, so this matrix does not establish a macOS version range. Intel Macs and unlisted component or guest versions are unvalidated.
+- The Linux systemd helper starts after a host reboot when lingering is enabled, and authenticated helper health was verified. The all-sessions logout check has not been run; this does not establish logout behavior.
+- Managed Linux worker VMs do **not** automatically start or recover after a host reboot in the tested configuration. The helper can be healthy while a worker VM is stopped and its tenant node is unavailable. No Linux worker-VM autostart or reconciliation policy is implemented or validated. See the [detailed persistence record](autoscaling-validation.md#linux-systemd-persistence-across-logoutreboot--partially-validated) and [installation limitation](installation.md#linux-worker-vm-startup-after-host-reboot).
+
+For setup prerequisites and installation steps, see the [installation guide](installation.md). The [autoscaling validation record](autoscaling-validation.md) contains detailed test observations, scope and cleanup results for each profile.
