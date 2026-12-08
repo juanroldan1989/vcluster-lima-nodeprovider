@@ -92,7 +92,7 @@ Exit criterion: developers can install the provider on the documented macOS and 
 - [x] Publish a tested compatibility matrix and remaining limitations. See the [compatibility matrix](docs/compatibility.md).
 - [ ] Improve provisioning progress and actionable failure diagnostics.
 - [x] Verify interrupted bootstrap, missing/stopped-VM recovery, helper restarts and ownership preservation. Offline regressions and the real Linux QEMU/KVM recovery acceptance are mapped in the [validation record](docs/autoscaling-validation.md#phase-7-recovery-acceptance-mapping). This does not claim automatic background reconciliation or worker recovery after host reboot.
-- [ ] Review the helper's authentication and handling of registration credentials.
+- [x] Review the helper's authentication and handling of registration credentials. The scoped pre-release review records the data flow, controls, deployment boundaries and rotation limitations in [docs/security-review.md](docs/security-review.md); it is not a penetration test or third-party audit.
 - [ ] Establish release notes, versioning and a tagged experimental `v0.1.0` release.
 - [ ] Publish a short demo and portfolio page linking to installation and source.
 

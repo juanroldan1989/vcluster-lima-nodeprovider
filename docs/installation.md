@@ -35,6 +35,8 @@ The Linux installation steps below apply to the supported Ubuntu profile. Other 
 
 The generated tenant chart defaults to **0.37.4**. Set `--chart-version VERSION` during preparation to select another explicit chart version. This pin does not automatically follow future Platform defaults or upgrade existing tenants; see [version mismatch troubleshooting](troubleshooting.md#platform-reports-a-new-vcluster-version).
 
+Before starting the helper, follow the [deployment security hardening checklist](security-hardening.md): restrict the wildcard-bound port to verified Platform traffic and confirm Kubernetes Secret and Platform/OpenTofu state access controls and encryption at rest. These protections are administrator-managed and are not configured by this installer.
+
 The original prototype used Platform 4.12.1, vCluster 0.37.1 and Lima 2.1.0 on macOS ARM64. Historical test versions remain recorded below; they are not a supported version matrix.
 
 Platform executes OpenTofu inside its own environment. Installing OpenTofu on the host is optional unless you want to run the [module integration test](../CONTRIBUTING.md#testing-the-opentofu-integration). See the upstream [Terraform NodeProvider documentation](https://www.vcluster.com/docs/platform/administer/node-providers/terraform) for the Platform lifecycle and credential discovery contract.
@@ -308,11 +310,11 @@ For a complete tenant autoscaling exercise with a workload, shared capacity cont
 | `launchagent.plist`, `helper.log`, `helper.err` | macOS service definition and private logs; Linux uses a systemd user unit in the user's systemd configuration directory and writes helper logs under the private directory. |
 | `nodes/*.json` | Durable ownership records needed for retries and safe deletion. |
 
-The private directory uses mode `0700`; generated configuration, token, key and manifests use `0600`. The public certificate is pinned in the module. The helper requires authenticated TLS for every endpoint. Its default listener accepts connections on all host interfaces so Platform can reach it; restrict access to your trusted lab network. This is not a public multi-user service.
+The private directory uses mode `0700`; generated configuration, token, key and manifests use `0600`. The public certificate is pinned in the module. The helper requires authenticated TLS for every endpoint. Its default listener accepts connections on all host interfaces so Platform can reach it; use the [host firewall hardening procedure](security-hardening.md#restrict-helper-network-access) to allow only the verified Platform traffic. The single installation credential grants access to the full helper API; this is not a public or untrusted multi-user service.
 
 The Secret in the Platform namespace is labelled `terraform.vcluster.com/provider: <provider-name>`. Platform supplies `REST_API_PASSWORD` to the Mastercard REST client through the environment. Deployment creates or replaces this Secret without a credential-bearing last-applied annotation. It validates ownership before changing existing resources. The password is neither embedded in the node module nor passed in command-line arguments during health checks.
 
-Generated credentials, ownership records, guest logs and OpenTofu state must stay private. A sensitive Terraform value is still stored in state. Preserve ownership records while workers exist. The certificate expires after one year; preparation reuses it only while valid and does not silently rotate a running installation's identity. See [SECURITY.md](../SECURITY.md) and the [helper trust boundary](local-helper.md#guest-bootstrap-boundary).
+Generated credentials, ownership records, guest logs and OpenTofu state must stay private. A sensitive Terraform value is still stored in state. Verify backend access controls and encryption at rest for Platform state and Kubernetes Secret storage using the [hardening checklist](security-hardening.md#protect-cluster-secrets-and-platform-state). Preserve ownership records while workers exist. There is no supported in-place API-password rotation procedure. The certificate expires after one year; preparation reuses it only while valid and does not silently rotate a running installation's identity. Plan a controlled replacement before expiry or compromise. See [SECURITY.md](../SECURITY.md), the [pre-release security review](security-review.md) and the [helper trust boundary](local-helper.md#guest-bootstrap-boundary).
 
 ## Cleanup before removing Platform
 
