@@ -162,6 +162,8 @@ Follow the [autoscaling walkthrough](examples/autoscaling/README.md) to reproduc
 
 See the [installation prerequisites](docs/installation.md#prerequisites) for networking and project access requirements. Standalone OSS vCluster needs no Platform connection, but this repository's provider integration depends on Platform APIs; the official [Free tier](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free) can be used without payment or a credit card.
 
+**Release installer status:** platform-labelled archive and no-root installer candidates are under validation, not published downloads yet. The initial targets are [macOS Apple Silicon](docs/compatibility.md) and [Ubuntu 24.04 x86_64](docs/compatibility.md). Until a tagged release is available, follow the source-checkout steps below. See [release packaging progress](docs/release-packaging.md) for what the candidate installer does and what remains unvalidated.
+
 ### 2. Prepare and deploy the provider
 
 From the repository root:

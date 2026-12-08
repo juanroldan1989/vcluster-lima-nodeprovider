@@ -112,6 +112,17 @@ def write_systemd_unit(config, directory):
     write_private(path, systemd_unit_contents(config, directory))
 
 
+def write_launchagent(config, directory):
+    plist = {
+        "Label": config["service_label"],
+        "ProgramArguments": [sys.executable, "-m", "helper.server", "--config", str(directory / "config.json")],
+        "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
+        "StandardOutPath": str(directory / "helper.log"),
+        "StandardErrorPath": str(directory / "helper.err"),
+    }
+    write_private(directory / "launchagent.plist", plistlib.dumps(plist).decode())
+
+
 def platform_hostname(path=None):
     path = path or Path.home() / ".vcluster/config.json"
     if not path.exists():
@@ -217,6 +228,11 @@ def local_directory(args):
     if directory == ROOT or (ROOT in directory.parents and ROOT / ".local" not in (directory, *directory.parents)):
         raise ValueError("Use .local/ for generated files inside the repository, or choose a directory outside it")
     return directory
+
+
+def default_state_dir():
+    configured = os.environ.get("VCLUSTER_LIMA_STATE_DIR")
+    return Path(configured).expanduser() if configured else ROOT / ".local"
 
 
 def helper_id(directory):
@@ -390,10 +406,7 @@ def prepare(args):
               "stringData": {"REST_API_PASSWORD": token.read_text().strip()}}
     write_private(directory / "credentials.json", json.dumps(secret, indent=2) + "\n")
     if profile["host_os"] == "macos":
-        plist = {"Label": config["service_label"], "ProgramArguments": [sys.executable, "-m", "helper.server", "--config", str(directory / "config.json")],
-                 "WorkingDirectory": str(ROOT), "RunAtLoad": True, "KeepAlive": True,
-                 "StandardOutPath": str(directory / "helper.log"), "StandardErrorPath": str(directory / "helper.err")}
-        write_private(directory / "launchagent.plist", plistlib.dumps(plist).decode())
+        write_launchagent(config, directory)
     else:
         write_systemd_unit(config, directory)
     print("Prepared private files under", directory)
@@ -765,6 +778,101 @@ def stop(args):
     print("Helper stopped; private credentials and state directory preserved.")
 
 
+def check_prerequisites(_args):
+    """Check local tools, host virtualization and selected cluster access."""
+    failures = []
+    if sys.version_info < (3, 11):
+        failures.append("Python 3.11 or newer is required")
+    else:
+        print("Python:", sys.version.split()[0], "(supported)")
+
+    profile = None
+    try:
+        profile = resolve_profile()
+        print("Host profile:", profile["id"])
+    except ValueError as error:
+        failures.append(str(error))
+
+    for executable, label in (("limactl", "Lima"), ("openssl", "OpenSSL"), ("kubectl", "kubectl"),
+                              ("vcluster", "vCluster CLI")):
+        path = shutil.which(executable)
+        if path:
+            print(f"{label}: {path}")
+        else:
+            failures.append(label + " is not available in PATH")
+
+    context = None
+    if shutil.which("kubectl"):
+        try:
+            context = kubernetes_current_context()
+            run(["kubectl", "--context", context, "get", "nodes", "--request-timeout=15s"], timeout=20)
+            print("Host Kubernetes context:", context, "(API reachable)")
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            failures.append("Host Kubernetes access failed: " + str(error))
+
+    if shutil.which("vcluster"):
+        try:
+            print("Configured Platform host:", platform_hostname())
+        except (ValueError, OSError, json.JSONDecodeError):
+            print("Platform host: not auto-detected; pass --platform-host to prepare")
+
+    if failures:
+        print("Prerequisite check failed:")
+        for failure in failures:
+            print(" -", failure)
+        raise SystemExit(1)
+    print("Local prerequisites passed. Platform-to-helper networking is verified by check; Platform administrator permissions are exercised during deploy.")
+
+
+def activate_updated_service(config, directory):
+    """Point the user service at this release and restart only the helper API."""
+    profile = profile_for_id(config.get("platform_profile"))
+    domain = service_domain(config)
+    if profile["host_os"] == "linux":
+        write_systemd_unit(config, directory)
+        run(["systemctl", "--user", "daemon-reload"])
+        active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", domain],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if active.returncode == 0:
+            run(["systemctl", "--user", "restart", domain])
+        else:
+            run(["systemctl", "--user", "enable", "--now", domain])
+        return
+
+    write_launchagent(config, directory)
+    loaded = subprocess.run(["launchctl", "print", domain], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    if loaded.returncode == 0:
+        run(["launchctl", "bootout", domain])
+        deadline = time.monotonic() + STARTUP_TIMEOUT
+        while True:
+            loaded = subprocess.run(["launchctl", "print", domain], stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL)
+            if loaded.returncode != 0:
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RuntimeError("The existing LaunchAgent is still loaded; refusing to start a second helper instance.")
+            time.sleep(min(0.1, remaining))
+    run(["launchctl", "bootstrap", domain.rsplit("/", 1)[0], str(directory / "launchagent.plist")])
+
+
+def upgrade(args):
+    directory = local_directory(args)
+    config = configuration(args)
+    install_root = os.environ.get("VCLUSTER_LIMA_INSTALL_ROOT")
+    if not install_root or (Path(install_root).resolve() / "current").resolve() != ROOT:
+        raise ValueError("The upgrade command must be run through the installed release launcher after installing the new version")
+    if ROOT == directory or ROOT in directory.parents:
+        raise ValueError("Private state must be outside versioned release files")
+    if helper_id(Path(config["state_dir"]).parent) != helper_id(directory):
+        raise ValueError("Private state path does not match this installation's ownership identity")
+    activate_updated_service(config, directory)
+    start(args)
+    check(args)
+    print("Upgraded helper service to the selected release; private credentials and worker ownership state were preserved.")
+
+
 def remove_systemd_service(config):
     profile = profile_for_id(config.get("platform_profile"))
     if profile["host_os"] != "linux":
@@ -792,7 +900,8 @@ def teardown(args):
 
 def parser():
     result = argparse.ArgumentParser(description=__doc__)
-    result.add_argument("--state-dir", type=Path, default=ROOT / ".local")
+    result.add_argument("--state-dir", type=Path, default=default_state_dir(),
+                        help="private configuration/state directory (default: VCLUSTER_LIMA_STATE_DIR or runtime-root .local)")
     result.add_argument("--context", help="Host context saved by prepare")
     result.add_argument("--namespace", help="Platform namespace saved by prepare")
     commands = result.add_subparsers(dest="command", required=True)
@@ -811,7 +920,9 @@ def parser():
                           ("service-cidr", "10.130.0.0/16"), ("limactl", None)):
         prepare_parser.add_argument("--" + flag, default=default)
     prepare_parser.add_argument("--lima-home", type=Path)
-    for command, action in (("prepare", prepare), ("start", start), ("check", check), ("deploy", deploy), ("status", status), ("stop", stop)):
+    for command, action in (("prepare", prepare), ("start", start), ("check", check), ("deploy", deploy),
+                            ("status", status), ("stop", stop), ("upgrade", upgrade),
+                            ("check-prerequisites", check_prerequisites)):
         subparser = prepare_parser if command == "prepare" else commands.add_parser(command)
         subparser.set_defaults(action=action)
     return result

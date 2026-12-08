@@ -45,6 +45,20 @@ Platform executes OpenTofu inside its own environment. Installing OpenTofu on th
 
 Run the following commands from the repository root.
 
+For a read-only check of the supported host profile, Python/Lima/OpenSSL/kubectl/vCluster CLI availability and the selected host-cluster API, run `./setup.sh check-prerequisites` before preparing. It does not create resources or prove Platform administrator permissions or Platform-to-helper reachability: `./setup.sh check` verifies authenticated network access and `deploy` exercises Platform resource permissions.
+
+### Private state directory and future archive installs
+
+For source-checkout use, generated private files continue to default to the ignored `.local/` directory beside the checkout. To keep state independent from replaceable release files, choose one stable private directory before the first `prepare` and use it for every lifecycle command and upgrade. You can set it once in the invoking environment:
+
+```bash
+export VCLUSTER_LIMA_STATE_DIR="$HOME/.local/share/vcluster-lima-nodeprovider"
+```
+
+Or pass the global `--state-dir PATH` option before the subcommand. An explicit option takes precedence over the environment variable. The directory contains credentials, certificates, configuration, helper logs and worker ownership records; keep it private and do not move or rename it while managed workers exist. Using a different state path changes the installation identity. Release archive and installer candidates exist, but are not published or live-validated; until that flow is approved, this setting provides a state-separation primitive but does not make the repository checkout replaceable by itself.
+
+The archive installer and upgrade commands are under development and are not yet a published or fully validated installation method. See the [release packaging status](release-packaging.md) for the candidate workflow and remaining macOS/Ubuntu live upgrade gates.
+
 ### 1. Find your Platform hostname
 
 Use the hostname from your Platform browser URL, without `https://` or a path:

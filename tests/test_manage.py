@@ -39,6 +39,45 @@ class SetupTests(unittest.TestCase):
         systemd_dir_patch.start()
         self.addCleanup(systemd_dir_patch.stop)
 
+    def test_external_state_directory_environment_default_and_cli_precedence(self):
+        external = Path(self.temp.name) / "persistent provider state"
+        with patch.dict("os.environ", {"VCLUSTER_LIMA_STATE_DIR": str(external)}):
+            args = manage.parser().parse_args(["status"])
+            self.assertEqual(args.state_dir, external)
+            explicit = Path(self.temp.name) / "explicit-state"
+            args = manage.parser().parse_args(["--state-dir", str(explicit), "status"])
+            self.assertEqual(args.state_dir, explicit)
+
+    def test_empty_state_directory_environment_keeps_checkout_default(self):
+        with patch.dict("os.environ", {"VCLUSTER_LIMA_STATE_DIR": ""}):
+            args = manage.parser().parse_args(["status"])
+        self.assertEqual(args.state_dir, manage.ROOT / ".local")
+
+    def test_prerequisite_check_reports_supported_local_and_cluster_dependencies(self):
+        with patch.object(manage, "resolve_profile", return_value=profile_for_id("linux-x86_64-qemu")), \
+             patch.object(manage.shutil, "which", return_value="/usr/bin/tool"), \
+             patch.object(manage, "kubernetes_current_context", return_value="host-cluster"), \
+             patch.object(manage, "platform_hostname", return_value="platform.example.test"), \
+             patch.object(manage, "run", return_value=SimpleNamespace(stdout=b"")), \
+             patch("builtins.print") as output:
+            manage.check_prerequisites(None)
+        rendered = " ".join(str(call) for call in output.call_args_list)
+        self.assertIn("linux-x86_64-qemu", rendered)
+        self.assertIn("host-cluster", rendered)
+        self.assertIn("platform.example.test", rendered)
+        self.assertIn("during deploy", rendered)
+
+    def test_prerequisite_check_fails_clearly_for_missing_dependencies(self):
+        with patch.object(manage, "resolve_profile", side_effect=ValueError("KVM is missing")), \
+             patch.object(manage.shutil, "which", return_value=None), \
+             patch("builtins.print") as output, \
+             self.assertRaises(SystemExit) as error:
+            manage.check_prerequisites(None)
+        self.assertEqual(error.exception.code, 1)
+        rendered = " ".join(str(call) for call in output.call_args_list)
+        self.assertIn("KVM is missing", rendered)
+        self.assertIn("Lima is not available", rendered)
+
     def prepare(self):
         with patch("builtins.print"):
             manage.prepare(self.args)
@@ -258,6 +297,69 @@ class SetupTests(unittest.TestCase):
     def test_systemd_path_escapes_spaces_and_unit_specifiers(self):
         self.assertEqual(manage.systemd_path("/home/juan/lab files/100% ready"),
                          "/home/juan/lab\\x20files/100%%\\x20ready")
+
+    def test_release_upgrade_rewrites_systemd_service_to_selected_version(self):
+        version_root = Path(self.temp.name) / "versions" / "v0.1.0-rc.3"
+        directory = Path(self.temp.name) / "persistent-state"
+        unit = "vcluster-lima-nodeprovider-upgrade-test.service"
+        unit_path = self.systemd_dir / unit
+        config = {"platform_profile": "linux-x86_64-qemu", "systemd_unit": unit,
+                  "systemd_unit_path": str(unit_path), "state_dir": str(directory / "nodes"),
+                  "service_label": "com.github.test.lima"}
+        version_root.mkdir(parents=True)
+        directory.mkdir()
+        with patch.object(manage, "ROOT", version_root), \
+             patch.object(manage, "run") as command, \
+             patch.object(manage.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
+            manage.activate_updated_service(config, directory)
+        unit_text = unit_path.read_text()
+        self.assertIn("WorkingDirectory=" + manage.systemd_path(version_root), unit_text)
+        self.assertIn(str(directory / "config.json"), unit_text)
+        self.assertEqual([call.args[0] for call in command.call_args_list], [
+            ["systemctl", "--user", "daemon-reload"],
+            ["systemctl", "--user", "restart", unit],
+        ])
+
+    def test_launchd_upgrade_waits_for_old_agent_to_unload(self):
+        directory = Path(self.temp.name) / "state"
+        directory.mkdir()
+        config = {"platform_profile": "macos-arm64-vz", "service_label": "com.test.lima",
+                  "platform_hosts": [], "systemd_unit_path": ""}
+        responses = [SimpleNamespace(returncode=0), SimpleNamespace(returncode=0),
+                     SimpleNamespace(returncode=1)]
+        with patch.object(manage, "subprocess") as subprocess, \
+             patch.object(manage, "run") as command:
+            subprocess.run.side_effect = responses
+            manage.activate_updated_service(config, directory)
+        self.assertEqual(subprocess.run.call_count, 3)
+        self.assertEqual([call.args[0][1] for call in command.call_args_list], ["bootout", "bootstrap"])
+
+    def test_upgrade_preserves_credentials_and_ownership_record(self):
+        directory = Path(self.temp.name) / "persistent-state"
+        nodes = directory / "nodes"
+        nodes.mkdir(parents=True)
+        config = {"state_dir": str(nodes)}
+        token = directory / "api-token"
+        token.write_text("private-test-token\n")
+        record = nodes / ("a" * 24 + ".json")
+        record.write_text(json.dumps(request()))
+        install_root = Path(self.temp.name) / "installed"
+        version_root = install_root / "versions" / "v0.1.0-rc.3"
+        version_root.mkdir(parents=True)
+        (install_root / "current").symlink_to(version_root, target_is_directory=True)
+        args = manage.parser().parse_args(["--state-dir", str(directory), "upgrade"])
+        with patch.object(manage, "ROOT", version_root), \
+             patch.dict("os.environ", {"VCLUSTER_LIMA_INSTALL_ROOT": str(install_root)}), \
+             patch.object(manage, "configuration", return_value=config), \
+             patch.object(manage, "activate_updated_service") as activate, \
+             patch.object(manage, "start") as start, patch.object(manage, "check") as check, \
+             patch("builtins.print"):
+            manage.upgrade(args)
+        activate.assert_called_once_with(config, directory.resolve())
+        start.assert_called_once_with(args)
+        check.assert_called_once_with(args)
+        self.assertEqual(token.read_text(), "private-test-token\n")
+        self.assertEqual(record.read_text(), json.dumps(request()))
 
     def test_endpoint_rejects_credentials_paths_and_http(self):
         for value in ("http://helper.test", "https://user:password@helper.test", "https://helper.test/path", "https://helper.test?token=secret"):
