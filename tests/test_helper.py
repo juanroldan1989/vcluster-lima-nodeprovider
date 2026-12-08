@@ -27,7 +27,10 @@ class FakeLima(server.Lima):
             if args[1] == "--format=json":
                 if len(args) != 2:
                     raise server.APIError(502, "Named list fails for missing instances in Lima 2.1")
-                return b"\n".join(json.dumps({"name": name}).encode() for name in sorted(self.vms))
+                return b"\n".join(
+                    json.dumps({"name": name, "status": "Running"}).encode()
+                    for name in sorted(self.vms)
+                )
             return "\n".join(self.vms).encode()
         if args[0] == "start":
             name = next((a.split("=", 1)[1] for a in args if a.startswith("--name=")), args[1])

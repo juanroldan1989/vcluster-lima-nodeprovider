@@ -80,6 +80,22 @@ class CommandTests(unittest.TestCase):
         self.assertTrue(self.manager.create(request())["ready"])
         self.assertTrue((self.root / "vms" / node["vm_name"]).exists())
 
+    def test_stopped_vm_is_detected_and_retry_resumes_same_owned_vm(self):
+        node = self.manager.create(request())
+        self.manager.command(["stop", node["vm_name"]])
+
+        stopped = self.manager.read(node["id"])
+        self.assertFalse(stopped["ready"])
+        self.assertEqual(self.manager.status(node["vm_name"]), "Stopped")
+
+        recovered = self.manager.create(request())
+        self.assertEqual(recovered["vm_name"], node["vm_name"])
+        self.assertTrue(recovered["ready"])
+        self.assertEqual(self.manager.status(node["vm_name"]), "Running")
+        starts = [call for call in self.calls() if call[0] == "start"]
+        self.assertEqual(len(starts), 2)
+        self.assertEqual(starts[-1], ["start", node["vm_name"]])
+
     def test_delete_failure_retains_ownership_for_retry(self):
         node = self.manager.create(request())
         with patch.dict(os.environ, {"FAKE_LIMA_FAIL": "delete"}):

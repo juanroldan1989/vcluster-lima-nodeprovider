@@ -27,7 +27,7 @@ The server in [helper/server.py](../helper/server.py) serves JSON over HTTPS wit
 | --- | --- |
 | `GET /healthz` | Return `status: ok`, `max_nodes`, `worker_size` and a non-secret `config_id` used to detect stale settings. |
 | `POST /nodes` | Reserve ownership, create or resume the VM and execute bootstrap. |
-| `GET /nodes/<id>` | Return the ownership record; set `ready: false` when the VM is missing. An unknown record returns 404. |
+| `GET /nodes/<id>` | Return the ownership record; set `ready: false` when the VM is missing or stopped. An unknown record returns 404. |
 | `PUT /nodes/<id>` | Retry creation or bootstrap for the same identity. The URL and body IDs must match. |
 | `DELETE /nodes/<id>` | Delete the owned VM and then its record. Repeating deletion succeeds even if the record or VM is already absent. |
 
@@ -71,7 +71,7 @@ Errors omit subprocess output because bootstrap output can contain registration 
 
 Ownership is saved before VM creation. Records contain the ID, VM name, claim, project, tenant, sizing and completion status. Bootstrap payloads are not saved in ownership records. Records use mode `0600` and the state directory uses `0700`.
 
-A retry uses the same record and VM. Failed bootstrap leaves `ready: false` so a subsequent create/update can retry registration. See the troubleshooting guide for [bootstrap recovery](troubleshooting.md#nodeclaim-stays-provisioning-or-bootstrap-fails) and [missing or stopped VMs](troubleshooting.md#a-managed-vm-is-missing-or-stopped).
+A retry uses the same record and VM. Failed bootstrap leaves `ready: false` so a subsequent create/update can retry registration. Reads detect both missing and stopped VMs; a subsequent update recreates a missing VM or resumes a stopped one before retrying bootstrap. See the troubleshooting guide for [bootstrap recovery](troubleshooting.md#nodeclaim-stays-provisioning-or-bootstrap-fails) and [missing or stopped VMs](troubleshooting.md#a-managed-vm-is-missing-or-stopped). The [opt-in Linux recovery acceptance](../CONTRIBUTING.md#opt-in-linux-qemukvm-worker-smoke-test) exercises these paths against real QEMU/KVM guests.
 
 The helper counts the union of `vclima-*` VMs and reserved records against `max_nodes`. Unrecorded VMs with that prefix consume capacity but are not automatically adopted or deleted. Unrelated VM names are excluded from this count. A failed operation can retain a reserved slot until it is retried or cleaned up.
 

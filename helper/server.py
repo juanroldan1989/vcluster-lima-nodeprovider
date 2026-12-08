@@ -89,16 +89,20 @@ class Lima:
         # A named `list` exits 1 when the VM does not exist. List inventory
         # instead, so expected absence is not treated as a failed operation.
         # JSON is emitted as one object per line by Lima 2.1.
+        return self.status(name) is not None
+
+    def status(self, name):
+        """Return the Lima inventory status for a named instance, if present."""
         result = self.command(["list", "--format=json"]).decode()
         decoder = json.JSONDecoder()
         while result.strip():
             item, end = decoder.raw_decode(result.lstrip())
             result = result.lstrip()[end:]
-            if isinstance(item, list):
-                return any(entry.get("name") == name for entry in item)
-            if item.get("name") == name:
-                return True
-        return False
+            entries = item if isinstance(item, list) else [item]
+            for entry in entries:
+                if entry.get("name") == name:
+                    return entry.get("status")
+        return None
 
     def validate(self, request):
         allowed = {"id", "vm_name", "claim", "tenant", "project", "cpus", "memory_gib", "disk_gib", "user_data", "ready"}
@@ -133,12 +137,14 @@ class Lima:
             fresh = not self.path(identity).exists()
             node = {key: value for key, value in request.items() if key != "user_data"}
             node.update(vm_name="vclima-" + identity, ready=False)
+            vm_status = None
             if not fresh:
                 previous = self.load(identity)
                 if any(previous[key] != node[key] for key in request if key not in ("user_data", "ready")):
                     raise APIError(409, "A claim cannot change its VM identity or sizing")
                 node = previous
-                if node["ready"] and self.exists(node["vm_name"]):
+                vm_status = self.status(node["vm_name"])
+                if node["ready"] and vm_status == "Running":
                     return node
             else:
                 # Include other vclima VMs in the ceiling even if their record was lost.
@@ -150,7 +156,7 @@ class Lima:
                 if node["vm_name"] in existing:
                     raise APIError(409, "VM exists without its ownership record; reconcile it manually")
                 self.save(node)  # Reserve ownership before provisioning; retries reuse it.
-            if not self.exists(node["vm_name"]):
+            if vm_status is None:
                 node["ready"] = False
                 self.save(node)
                 self.command([
@@ -163,7 +169,7 @@ class Lima:
                     "--network=lima:user-v2",
                     "template:" + self.profile["guest_image"],
                 ], timeout=900)
-            else:
+            elif vm_status is not None:
                 self.command(["start", node["vm_name"]], timeout=300)
             self.command(["shell", node["vm_name"], "--", "sudo", "apt-get", "update"], timeout=300)
             self.command([
@@ -183,9 +189,10 @@ class Lima:
     def read(self, identity):
         with self.lock:
             node = self.load(identity)
-            if not self.exists(node["vm_name"]):
-                # The API resource is the durable managed-node record. Surface VM
-                # drift so Terraform PUT can repair it with fresh bootstrap data.
+            if self.status(node["vm_name"]) != "Running":
+                # The API resource is the durable managed-node record. Surface
+                # missing or stopped VMs so Terraform PUT can resume or recreate
+                # the same owned VM using fresh bootstrap data.
                 node["ready"] = False
                 self.save(node)
             return node

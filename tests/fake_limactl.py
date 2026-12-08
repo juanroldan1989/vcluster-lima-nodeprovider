@@ -27,7 +27,7 @@ if args[0] == "list":
             files = [root / args[-1]]
         else:
             files = sorted(root.iterdir())
-        records = [{"name": file.name, "status": "Running"} for file in files]
+        records = [{"name": file.name, "status": file.read_text() or "Running"} for file in files]
         if os.environ.get("FAKE_LIMA_ARRAY"):
             print(json.dumps(records))
         else:
@@ -38,7 +38,9 @@ if args[0] == "list":
             print(file.name)
 elif args[0] == "start":
     name = next((arg.split("=", 1)[1] for arg in args if arg.startswith("--name=")), args[1])
-    (root / name).touch()
+    (root / name).write_text("Running")
+elif args[0] == "stop":
+    (root / args[1]).write_text("Stopped")
 elif args[0] == "delete":
     (root / args[-1]).unlink(missing_ok=True)
 elif args[0] == "shell":

@@ -229,7 +229,7 @@ Reuse the same private configuration, certificate, token and ownership directory
 
 ## A managed VM is missing or stopped
 
-An API read exposes a missing VM by setting its ownership record to `ready: false`. A managed create/update retry can recreate it with the same identity. A host reboot stops QEMU-backed Lima worker VMs by default; this integration starts the helper but does not automatically start or recover those workers. There is no independent repair loop, and a stopped-but-existing VM is not currently detected as drift.
+An API read exposes a missing or stopped VM by setting its ownership record to `ready: false`. A managed create/update retry recreates a missing VM or resumes a stopped one with the same identity, then reruns bootstrap. There is no independent repair loop, so recovery waits for Platform to retry the managed resource. A host reboot stops QEMU-backed Lima worker VMs by default; this integration starts the helper but does not automatically restart them after host reboot. See the [opt-in Linux recovery acceptance](../CONTRIBUTING.md#opt-in-linux-qemukvm-worker-smoke-test) for the real-VM recovery checks.
 
 Preserve the record and reconcile the worker through Platform. Do not create an untracked replacement or delete state to hide the discrepancy. The [helper lifecycle contract](local-helper.md#ownership-retries-and-capacity) explains ownership and deletion.
 

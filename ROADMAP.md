@@ -91,7 +91,7 @@ Exit criterion: developers can install the provider on the documented macOS and 
 - [ ] Prioritize clear prerequisite communication and easy installation for developers: publish a tagged GitHub release with platform-specific assets and checksums, then provide an install path (such as a Homebrew tap) that keeps configuration, credentials and ownership state outside replaceable install directories. Installation must clearly state the required Platform/cluster access, Lima and host virtualization prerequisites, supported OS profiles, Linux worker reboot limitation and managed teardown steps. A standalone self-contained binary is optional follow-up only if it materially reduces setup burden without obscuring these requirements.
 - [x] Publish a tested compatibility matrix and remaining limitations. See the [compatibility matrix](docs/compatibility.md).
 - [ ] Improve provisioning progress and actionable failure diagnostics.
-- [ ] Verify interrupted bootstrap, missing-VM recovery, helper restarts and ownership preservation.
+- [x] Verify interrupted bootstrap, missing/stopped-VM recovery, helper restarts and ownership preservation. Offline regressions and the real Linux QEMU/KVM recovery acceptance are mapped in the [validation record](docs/autoscaling-validation.md#phase-7-recovery-acceptance-mapping). This does not claim automatic background reconciliation or worker recovery after host reboot.
 - [ ] Review the helper's authentication and handling of registration credentials.
 - [ ] Establish release notes, versioning and a tagged experimental `v0.1.0` release.
 - [ ] Publish a short demo and portfolio page linking to installation and source.

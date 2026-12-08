@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Opt-in real Linux/QEMU/KVM worker lifecycle acceptance check.
+"""Opt-in real Linux/QEMU/KVM worker lifecycle and recovery acceptance check.
 
-This test creates and deletes one real Lima VM. It does not contact vCluster
-Platform. State and the Lima inventory are kept under ignored .local/ so an
-interrupted run can be inspected and recovered safely.
+This test creates and deletes one real Lima VM. It interrupts an in-guest
+bootstrap, retries it, stops and resumes the same VM, and deletes/recreates the
+VM while retaining its ownership record. It does not contact vCluster Platform.
+State and the Lima inventory are kept under ignored .local/ so an interrupted
+run can be inspected and recovered safely.
 """
 import argparse
 import base64
+import json
 import os
 from pathlib import Path
 import secrets
 import shutil
 import signal
+import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,6 +26,69 @@ if str(ROOT) not in sys.path:
 
 from helper import server  # noqa: E402
 from helper.platform_profile import resolve_profile  # noqa: E402
+
+
+def start_interrupted_create(manager, request):
+    code = (
+        "import json, sys\n"
+        "from helper import server\n"
+        "config = json.loads(sys.argv[1])\n"
+        "server.Lima(config).create(json.load(sys.stdin))\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", code, json.dumps(manager.config)],
+        cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, start_new_session=True,
+    )
+    process.stdin.write(json.dumps(request))
+    process.stdin.close()
+    process.stdin = None
+    return process
+
+
+def wait_for_bootstrap_pid(manager, process, vm_name, marker, timeout=1200):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            process.communicate()
+            raise RuntimeError("helper operation exited before the guest bootstrap interruption point")
+        try:
+            value = manager.command(["shell", vm_name, "--", "sudo", "cat", marker], timeout=30).decode().strip()
+            if value.isdecimal():
+                return value
+        except server.APIError:
+            pass
+        time.sleep(2)
+    raise TimeoutError("guest bootstrap did not reach its interruption marker within the acceptance timeout")
+
+
+def stop_interrupted_create(process, manager, vm_name, marker):
+    if process.poll() is None:
+        try:
+            pid = manager.command(["shell", vm_name, "--", "sudo", "cat", marker], timeout=30).decode().strip()
+            if pid.isdecimal():
+                manager.command(["shell", vm_name, "--", "sudo", "kill", "-TERM", pid], timeout=30)
+        except server.APIError:
+            pass
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    try:
+        process.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.communicate()
+
+
+def require_running(manager, vm_name, context):
+    status = manager.status(vm_name)
+    if status != "Running":
+        raise RuntimeError(context + ": expected VM Running, got " + repr(status))
 
 
 def main():
@@ -71,9 +139,11 @@ def main():
             " and reconcile them before retrying"
         )
     identity = secrets.token_hex(12)
+    vm_name = "vclima-" + identity
+    marker = "/tmp/vcluster-lima-acceptance-" + identity + ".pid"
     request = {
         "id": identity,
-        "vm_name": "vclima-" + identity,
+        "vm_name": vm_name,
         "claim": "linux-acceptance-" + identity[:8],
         "tenant": "linux-acceptance",
         "project": "p-linux-acceptance",
@@ -81,7 +151,9 @@ def main():
         "memory_gib": args.memory_gib,
         "disk_gib": args.disk_gib,
         "ready": True,
-        "user_data": base64.b64encode(b"#!/bin/sh\ntrue\n").decode(),
+        "user_data": base64.b64encode(
+            ("#!/bin/sh\nprintf '%s\\n' \"$$\" > " + marker + "\nexec sleep 86400\n").encode()
+        ).decode(),
     }
 
     def interrupt(signum, _frame):
@@ -90,16 +162,61 @@ def main():
     old_sigint = signal.signal(signal.SIGINT, interrupt)
     old_sigterm = signal.signal(signal.SIGTERM, interrupt)
     failure = None
+    interrupted_process = None
     try:
+        # Exercise a genuine guest-side interruption: wait until the bootstrap
+        # script is running in the VM, terminate that exact guest process, and
+        # then retry the same claim/VM identity through the durable record.
+        interrupted_process = start_interrupted_create(manager, request)
+        bootstrap_pid = wait_for_bootstrap_pid(manager, interrupted_process, vm_name, marker)
+        manager.command(["shell", vm_name, "--", "sudo", "kill", "-TERM", bootstrap_pid], timeout=30)
+        interrupted_stdout, interrupted_stderr = interrupted_process.communicate(timeout=180)
+        interrupted_returncode = interrupted_process.returncode
+        interrupted_process = None
+        if interrupted_returncode == 0 or interrupted_stdout or not interrupted_stderr:
+            raise RuntimeError("interrupted bootstrap did not return the expected private helper failure")
+        record = manager.load(identity)
+        if record["ready"] or record["vm_name"] != vm_name:
+            raise RuntimeError("interrupted bootstrap did not preserve an incomplete ownership record")
+        require_running(manager, vm_name, "after interrupted bootstrap")
+        print("PASS: interrupted a running guest bootstrap; incomplete ownership and VM identity were preserved")
+
+        request["user_data"] = base64.b64encode(b"#!/bin/sh\ntrue\n").decode()
         node = manager.create(request)
-        architecture = manager.command(["shell", node["vm_name"], "--", "uname", "-m"]).decode().strip()
+        if node["vm_name"] != vm_name or not node["ready"]:
+            raise RuntimeError("retry did not complete bootstrap using the same managed VM")
+        architecture = manager.command(["shell", vm_name, "--", "uname", "-m"]).decode().strip()
         if architecture != profile["lima_arch"]:
             raise RuntimeError("guest architecture mismatch: expected " + profile["lima_arch"] + ", got " + architecture)
         if not node["ready"]:
             raise RuntimeError("helper did not mark guest bootstrap complete")
-        print("PASS: created QEMU/KVM guest", node["vm_name"], "architecture=" + architecture)
+
+        # A stopped-but-present VM used to be mistaken for a healthy worker.
+        # Read must surface drift and a retry must resume the same owned VM.
+        manager.command(["stop", vm_name], timeout=300)
+        require_status = manager.status(vm_name)
+        if require_status != "Stopped":
+            raise RuntimeError("Lima did not report the acceptance VM stopped")
+        if manager.read(identity)["ready"]:
+            raise RuntimeError("helper reported a stopped managed VM as ready")
+        resumed = manager.create(request)
+        if not resumed["ready"] or resumed["vm_name"] != vm_name:
+            raise RuntimeError("stopped VM retry did not preserve its identity and complete bootstrap")
+        require_running(manager, vm_name, "after stopped-VM recovery")
+        print("PASS: detected and resumed the same stopped QEMU/KVM guest; architecture=" + architecture)
+
+        # Simulate a missing instance while retaining its durable helper record.
+        manager.command(["delete", "--force", vm_name], timeout=300)
+        if manager.read(identity)["ready"]:
+            raise RuntimeError("helper reported a missing managed VM as ready")
+        recreated = manager.create(request)
+        if not recreated["ready"] or recreated["vm_name"] != vm_name:
+            raise RuntimeError("missing-VM retry did not recreate the same managed identity")
+        require_running(manager, vm_name, "after missing-VM recovery")
+        print("PASS: recreated the missing QEMU/KVM guest from its retained ownership record")
+
         manager.delete(identity)
-        if manager.path(identity).exists() or manager.exists(node["vm_name"]):
+        if manager.path(identity).exists() or manager.exists(vm_name):
             raise RuntimeError("managed VM or ownership record remains after delete")
         print("PASS: deleted real guest and ownership record")
         print("Lima cache retained at", lima_home, "for subsequent acceptance runs")
@@ -112,6 +229,8 @@ def main():
     finally:
         signal.signal(signal.SIGINT, old_sigint)
         signal.signal(signal.SIGTERM, old_sigterm)
+        if interrupted_process is not None:
+            stop_interrupted_create(interrupted_process, manager, vm_name, marker)
         record = manager.path(identity)
         if record.exists():
             try:
