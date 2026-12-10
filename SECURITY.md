@@ -2,7 +2,7 @@
 
 ## Current support scope
 
-This repository contains an experimental local helper, guest bootstrap adapter and Platform integration. There is no packaged runtime release or supported security-fix branch yet. The helper can create VMs and execute Platform-generated worker bootstrap commands under the host user's account; the adapter executes those trusted commands as root inside the guest.
+This repository contains an experimental local helper, guest bootstrap adapter and Platform integration. Any published runtime release is experimental; there is no supported security-fix branch or guaranteed vulnerability response time. The helper can create VMs and execute Platform-generated worker bootstrap commands under the host user's account; the adapter executes those trusted commands as root inside the guest.
 
 The initial scope is trusted local development. An authenticated helper connection does not by itself provide per-tenant authorization or make the service suitable for untrusted public exposure.
 

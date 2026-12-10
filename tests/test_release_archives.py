@@ -34,7 +34,11 @@ class ReleaseArchiveTests(unittest.TestCase):
                     metadata = json.load(archive.extractfile(info))
                     self.assertEqual(metadata["version"], "0.1.0-rc.1")
                     self.assertTrue(metadata["installer_ready"])
-                    self.assertFalse(metadata["upgrade_ready"])
+                    self.assertEqual(
+                        metadata["upgrade_rollback_validation"],
+                        "passed-on-documented-reference-profile",
+                    )
+                    self.assertEqual(metadata["profile"], build_release_archives.PLATFORMS[metadata["platform"]])
             self.assertTrue((output / "install-release.py").is_file())
 
     def test_archive_is_reproducible_for_same_source_and_version(self):

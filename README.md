@@ -41,7 +41,7 @@
 
 ## 📌 Project status
 
-**Early development.** This independent community project provides an authenticated helper, guest bootstrap adapter, OpenTofu module, Platform manifests and setup commands for local Lima workers. It targets single-host local development, with validated profiles for macOS Apple Silicon/VZ and Ubuntu 24.04 x86_64/QEMU/KVM. Live tests demonstrate workload-driven scaling, consolidation and Platform-managed cleanup; the [autoscaling example](examples/autoscaling/README.md) shows how to reproduce them. There is no packaged release yet. See the [validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining work.
+**Early development.** This independent community project provides an authenticated helper, guest bootstrap adapter, OpenTofu module, Platform manifests and setup commands for local Lima workers. It targets single-host local development, with validated profiles for macOS Apple Silicon/VZ and Ubuntu 24.04 x86_64/QEMU/KVM. Live tests demonstrate workload-driven scaling, consolidation and Platform-managed cleanup; the [autoscaling example](examples/autoscaling/README.md) shows how to reproduce them. Check [GitHub Releases](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/releases) for current download availability. See the [validation record](docs/autoscaling-validation.md) and [roadmap](ROADMAP.md) for evidence and remaining work.
 
 <a name="architecture"></a>
 
@@ -162,7 +162,7 @@ Follow the [autoscaling walkthrough](examples/autoscaling/README.md) to reproduc
 
 See the [installation prerequisites](docs/installation.md#prerequisites) for networking and project access requirements. Standalone OSS vCluster needs no Platform connection, but this repository's provider integration depends on Platform APIs; the official [Free tier](https://www.vcluster.com/docs/vcluster/overview/oss-vs-free) can be used without payment or a credit card.
 
-**Release installer status:** platform-labelled archive and no-root installer candidates are under validation, not published downloads yet. The initial targets are [macOS Apple Silicon](docs/compatibility.md) and [Ubuntu 24.04 x86_64](docs/compatibility.md). Until a tagged release is available, follow the source-checkout steps below. See [release packaging progress](docs/release-packaging.md) for what the candidate installer does and what remains unvalidated.
+**Release installer status:** platform-labelled Python source archive and no-root installer candidates have passed live install, upgrade and rollback validation on the documented [macOS Apple Silicon](docs/compatibility.md) and [Ubuntu 24.04 x86_64](docs/compatibility.md) reference profiles. Check [GitHub Releases](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/releases) for current download availability; broader host/component compatibility is not implied. If no tagged assets are available, follow the source-checkout steps below. See the [v0.1.0 release notes](CHANGELOG.md) and [release packaging progress](docs/release-packaging.md) for validation evidence and publication scope.
 
 ### 2. Prepare and deploy the provider
 

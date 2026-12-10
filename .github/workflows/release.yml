@@ -1,0 +1,307 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate release tag and source
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      major: ${{ steps.version.outputs.major }}
+    steps:
+      - name: Check out tagged source and history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate stable semantic-version tag
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          tag = os.environ["RELEASE_TAG"]
+          match = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", tag)
+          if match is None:
+              sys.exit(f"Refusing non-stable semantic-version tag: {tag!r}")
+
+          tagged_commit = subprocess.check_output(
+              ["git", "rev-parse", f"refs/tags/{tag}^{{commit}}"], text=True
+          ).strip()
+          event_commit = os.environ["GITHUB_SHA"]
+          if tagged_commit != event_commit:
+              sys.exit("Release tag does not resolve to the commit that triggered this run")
+
+          default_branch = os.environ.get("DEFAULT_BRANCH")
+          if not default_branch:
+              sys.exit("Could not determine the repository's default branch")
+          default_ref = f"refs/remotes/origin/{default_branch}"
+          if subprocess.run(["git", "show-ref", "--verify", "--quiet", default_ref]).returncode:
+              sys.exit(f"Default branch ref was not fetched: origin/{default_branch}")
+          ancestry = subprocess.run(
+              ["git", "merge-base", "--is-ancestor", event_commit, default_ref]
+          )
+          if ancestry.returncode:
+              sys.exit(f"Release commit is not reachable from origin/{default_branch}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"version={match.group(1)}.{match.group(2)}.{match.group(3)}\n")
+              output.write(f"major={match.group(1)}\n")
+          PY
+
+  lint:
+    name: Lint
+    needs: validate
+    uses: ./.github/workflows/lint.yml
+
+  test:
+    name: Tests and integration
+    needs: validate
+    uses: ./.github/workflows/test.yml
+
+  security:
+    name: Security scan
+    needs: validate
+    uses: ./.github/workflows/security.yml
+
+  readiness:
+    name: Verify release review and Environment setup
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      RELEASE_DOCUMENTATION_REVIEWED: ${{ vars.RELEASE_DOCUMENTATION_REVIEWED }}
+      RELEASE_ENVIRONMENT_READY: ${{ vars.RELEASE_ENVIRONMENT_READY }}
+    steps:
+      - name: Require recorded documentation review and protected Environment setup
+        run: |
+          if [[ "$RELEASE_DOCUMENTATION_REVIEWED" != "true" ]]; then
+            echo "Set repository Actions variable RELEASE_DOCUMENTATION_REVIEWED=true only after the documented read-through is recorded." >&2
+            exit 1
+          fi
+          if [[ "$RELEASE_ENVIRONMENT_READY" != "true" ]]; then
+            echo "Configure the release Environment protections, then set RELEASE_ENVIRONMENT_READY=true." >&2
+            exit 1
+          fi
+
+  build:
+    name: Build and verify release assets
+    needs: [validate, lint, test, security, readiness]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build candidate assets outside the checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          python3 scripts/build_release_archives.py \
+            --version "$RELEASE_VERSION" \
+            --output-dir "$RUNNER_TEMP/release-assets"
+      - name: Verify exact asset inventory, checksums and embedded metadata
+        run: |
+          RELEASE_DIRECTORY="$RUNNER_TEMP/release-assets"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import tarfile
+          import sys
+          from scripts import build_release_archives
+
+          version = os.environ["RELEASE_VERSION"]
+          output = Path(os.environ["RUNNER_TEMP"]) / "release-assets"
+          platforms = {
+              "macos-arm64": "macOS Apple Silicon with Lima VZ",
+              "ubuntu-24.04-x86_64": "Ubuntu 24.04 x86_64 with Lima QEMU/KVM",
+          }
+          archive_names = {
+              f"vcluster-lima-nodeprovider-v{version}-{platform}.tar.gz"
+              for platform in platforms
+          }
+          expected_names = archive_names | {"install-release.py", "SHA256SUMS"}
+          actual_paths = list(output.iterdir())
+          actual_names = {path.name for path in actual_paths}
+          if actual_names != expected_names or any(path.is_symlink() or not path.is_file() for path in actual_paths):
+              sys.exit(f"Unexpected release asset inventory: {sorted(actual_names)}")
+
+          expected_checksum_names = archive_names | {"install-release.py"}
+          checksum_lines = (output / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
+          found = {}
+          for line in checksum_lines:
+              try:
+                  digest, name = line.split("  ", 1)
+              except ValueError:
+                  sys.exit(f"Malformed checksum line: {line!r}")
+              if name in found or name not in expected_checksum_names or len(digest) != 64:
+                  sys.exit(f"Unexpected or duplicate checksum entry: {line!r}")
+              found[name] = digest
+          if set(found) != expected_checksum_names:
+              sys.exit("Checksum manifest does not contain exactly the expected three assets")
+          for name, digest in found.items():
+              actual = hashlib.sha256((output / name).read_bytes()).hexdigest()
+              if actual != digest:
+                  sys.exit(f"Checksum mismatch: {name}")
+
+          for platform, profile in platforms.items():
+              archive_path = output / f"vcluster-lima-nodeprovider-v{version}-{platform}.tar.gz"
+              bundle = f"vcluster-lima-nodeprovider-v{version}-{platform}"
+              with tarfile.open(archive_path, "r:gz") as archive:
+                  members = archive.getmembers()
+                  if any(member.name.startswith("/") or ".." in Path(member.name).parts for member in members):
+                      sys.exit(f"Unsafe archive member in {archive_path.name}")
+                  expected_members = {
+                    f"{bundle}/BUNDLE-METADATA.json",
+                    f"{bundle}/BUNDLE-INFO.md",
+                  }
+                  expected_members.update(
+                    (Path(bundle) / path).as_posix()
+                    for path in build_release_archives.files_for_bundle()
+                  )
+                  member_names = [member.name for member in members]
+                  if (
+                    len(member_names) != len(expected_members)
+                    or set(member_names) != expected_members
+                    or any(not member.isfile() for member in members)
+                  ):
+                    sys.exit(f"Unexpected archive contents in {archive_path.name}")
+                  metadata_member = archive.extractfile(f"{bundle}/BUNDLE-METADATA.json")
+                  if metadata_member is None:
+                      sys.exit(f"Bundle metadata missing from {archive_path.name}")
+                  metadata = json.load(metadata_member)
+                  if (
+                      metadata.get("version") != version
+                      or metadata.get("platform") != platform
+                      or metadata.get("profile") != profile
+                      or metadata.get("distribution") != "python-source-archive-candidate"
+                      or metadata.get("self_contained_binary") is not False
+                      or metadata.get("upgrade_rollback_validation")
+                      != "passed-on-documented-reference-profile"
+                  ):
+                      sys.exit(f"Unexpected or stale bundle metadata in {archive_path.name}")
+          PY
+          (cd "$RELEASE_DIRECTORY" && sha256sum --check SHA256SUMS)
+      - name: Smoke-test setup help from extracted archives
+        run: |
+          for platform in macos-arm64 ubuntu-24.04-x86_64; do
+            archive="vcluster-lima-nodeprovider-v${RELEASE_VERSION}-${platform}.tar.gz"
+            destination="$RUNNER_TEMP/smoke-${platform}"
+            mkdir -p "$destination"
+            tar -xzf "$RUNNER_TEMP/release-assets/$archive" -C "$destination"
+            (cd "$destination/vcluster-lima-nodeprovider-v${RELEASE_VERSION}-${platform}" && ./setup.sh --help)
+          done
+      - name: Upload validated release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vcluster-lima-nodeprovider-release-assets
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  publish:
+    name: Attest and publish GitHub Release
+    needs: [validate, lint, test, security, readiness, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out tagged release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download validated assets from this workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vcluster-lima-nodeprovider-release-assets
+          path: ${{ runner.temp }}/release-assets
+      - name: Recheck exact inventory and checksums after transfer
+        run: |
+          RELEASE_DIRECTORY="$RUNNER_TEMP/release-assets"
+          expected="$(printf '%s\n' \
+            "SHA256SUMS" \
+            "install-release.py" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-macos-arm64.tar.gz" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-ubuntu-24.04-x86_64.tar.gz" | sort)"
+          actual="$(find "$RELEASE_DIRECTORY" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Downloaded release asset inventory differs from the expected four files." >&2
+            printf 'Expected:\n%s\nActual:\n%s\n' "$expected" "$actual" >&2
+            exit 1
+          fi
+          if find "$RELEASE_DIRECTORY" -mindepth 1 -maxdepth 1 ! -type f -print -quit | grep -q .; then
+            echo "Unexpected non-file entry in downloaded release assets." >&2
+            exit 1
+          fi
+          checksum_names="$(awk 'NF == 2 && length($1) == 64 {print $2}' "$RELEASE_DIRECTORY/SHA256SUMS" | sort)"
+          expected_checksum_names="$(printf '%s\n' \
+            "install-release.py" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-macos-arm64.tar.gz" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-ubuntu-24.04-x86_64.tar.gz" | sort)"
+          checksum_lines="$(wc -l < "$RELEASE_DIRECTORY/SHA256SUMS" | tr -d ' ')"
+          if [[ "$checksum_lines" != "3" || "$checksum_names" != "$expected_checksum_names" ]]; then
+            echo "Downloaded SHA256SUMS does not contain exactly the expected three unique assets." >&2
+            exit 1
+          fi
+          (cd "$RELEASE_DIRECTORY" && sha256sum --check SHA256SUMS)
+      - name: Generate signed provenance for all four release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-assets/*
+      - name: Create a draft release and upload verified assets
+        run: |
+          RELEASE_DIRECTORY="$RUNNER_TEMP/release-assets"
+          assets=("$RELEASE_DIRECTORY"/*)
+          flags=(--draft --verify-tag --title "Experimental ${GITHUB_REF_NAME}" --notes-file CHANGELOG.md)
+          if [[ "${{ needs.validate.outputs.major }}" == "0" ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" "${flags[@]}"
+          expected="$(printf '%s\n' \
+            "SHA256SUMS" \
+            "install-release.py" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-macos-arm64.tar.gz" \
+            "vcluster-lima-nodeprovider-v${RELEASE_VERSION}-ubuntu-24.04-x86_64.tar.gz" | sort)"
+          actual="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | sort)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "Draft GitHub Release has an unexpected asset inventory; leaving it unpublished." >&2
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false

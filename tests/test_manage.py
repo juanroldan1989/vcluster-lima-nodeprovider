@@ -324,7 +324,7 @@ class SetupTests(unittest.TestCase):
              patch.object(manage.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
             manage.activate_updated_service(config, directory)
         unit_text = unit_path.read_text()
-        self.assertIn("WorkingDirectory=" + manage.systemd_path(version_root), unit_text)
+        self.assertIn("WorkingDirectory=" + manage.systemd_path(version_root.resolve()), unit_text)
         self.assertIn(str(directory / "config.json"), unit_text)
         self.assertEqual([call.args[0] for call in command.call_args_list], [
             ["systemctl", "--user", "daemon-reload"],
@@ -359,7 +359,7 @@ class SetupTests(unittest.TestCase):
         version_root.mkdir(parents=True)
         (install_root / "current").symlink_to(version_root, target_is_directory=True)
         args = manage.parser().parse_args(["--state-dir", str(directory), "upgrade"])
-        with patch.object(manage, "ROOT", version_root), \
+        with patch.object(manage, "ROOT", version_root.resolve()), \
              patch.dict("os.environ", {"VCLUSTER_LIMA_INSTALL_ROOT": str(install_root)}), \
              patch.object(manage, "configuration", return_value=config), \
              patch.object(manage, "activate_updated_service") as activate, \

@@ -16,7 +16,7 @@ cd /tmp/vcluster-lima-nodeprovider-archives
 sha256sum --check SHA256SUMS
 ```
 
-The Ubuntu candidate was extracted into a clean temporary directory and `setup.sh --help` ran without consulting the repository checkout on 2026-12-08. The no-root installer, stable launcher, preflight and explicit upgrade command are implemented and covered by offline tests; live acceptance is tracked below.
+The Ubuntu candidate was extracted into a clean temporary directory and `setup.sh --help` ran without consulting the repository checkout on 2026-12-08. The no-root installer, stable launcher, preflight and explicit upgrade command are implemented and covered by offline tests. Live install/upgrade/rollback acceptance passed on the two documented reference profiles below; it does not establish compatibility beyond those profiles.
 
 ## Install and upgrade candidate flow
 
@@ -32,7 +32,7 @@ export PATH="$HOME/.local/bin:$PATH"
 vcluster-lima-nodeprovider --help
 ```
 
-On macOS, use `shasum -a 256 -c SHA256SUMS`. The installer verifies the archive hash again, enforces the supported host target, rejects unsafe archive paths and installs without root. A checksum downloaded from the same compromised channel does not authenticate the publisher; signed release provenance is still a release gate.
+On macOS, use `shasum -a 256 -c SHA256SUMS`. The installer verifies the archive hash again, enforces the supported host target, rejects unsafe archive paths and installs without root. A checksum downloaded from the same compromised channel does not authenticate the publisher. For published assets, verify signed provenance for each downloaded file as described below.
 
 The stable launcher keeps runtime versions under the user's data directory and private state under the platform's state/application-support directory. For an update, install the new version with the same installer and then run `vcluster-lima-nodeprovider upgrade`. This regenerates the service definition to point at the selected version, restarts only the helper process and checks Platform connectivity; it intentionally preserves credentials, certificates and ownership records. Keep previous versions for rollback. To roll back, re-activate a previously installed archive with its checksum manifest, then run `vcluster-lima-nodeprovider upgrade` again. The installer refuses to overwrite a modified installed version; it ignores only runtime-generated `.pyc` files under `__pycache__` when checking whether an existing version matches its verified archive.
 
@@ -48,7 +48,27 @@ Before preparing, the stable command supports `vcluster-lima-nodeprovider check-
 
 Live upgrade/rollback has passed on both documented reference profiles. This does not make the local candidates published or signed releases; retain the publication gates below.
 
-These are local release candidates and **not published assets or a signed production distribution**. They contain source rather than a compiled executable. Checksums provide integrity only when the checksum file itself is obtained through a trusted channel. The tested host/component combinations are reference profiles, not a guarantee for other versions. Do not remove an installed version while the selected service definition references it.
+The acceptance candidates described above were local builds, not the published release assets; the release workflow rebuilds from the reviewed tag and attests the four published files. The archives contain source rather than a compiled executable. Checksums provide integrity only when the checksum file itself is obtained through a trusted channel. The tested host/component combinations are reference profiles, not a guarantee for other versions. Do not remove an installed version while the selected service definition references it.
+
+## Planned v0.1.0 release assets and review
+
+The experimental `v0.1.0` GitHub Release is planned to contain exactly four assets: the macOS Apple Silicon source archive, the Ubuntu 24.04 x86_64 source archive, `install-release.py`, and `SHA256SUMS`. The manifest covers both archives and the installer; signed GitHub artifact provenance must cover all four assets, including the manifest. The tagged workflow will rebuild from the tag, verify the expected inventory and checksums, and publish only after approval in the preconfigured `release` Environment.
+
+After publication, verify each downloaded asset's provenance independently with GitHub CLI, for example `gh attestation verify ./install-release.py --repo juanroldan1989/vcluster-lima-nodeprovider`. Repeat for both archives and `SHA256SUMS`, and check each reported digest against the downloaded file. Hash verification alone is not publisher authentication.
+
+Before tagging, perform a documentation-only read-through of the installation prerequisites, network/security guidance, experimental support scope and cleanup instructions. Record its date and scope here before setting the `RELEASE_DOCUMENTATION_REVIEWED=true` repository Actions variable. This review is not developer comprehension/usability testing. Firewall allowlisting, Kubernetes Secret encryption and RBAC, and Platform/OpenTofu state protections remain administrator-owned and are not configured or verified by this project. The Linux worker VM host-reboot limitation must remain explicit in release notes.
+
+### Required GitHub repository safeguards
+
+Before pushing any `v*` tag:
+
+1. Merge the reviewed release workflow, reusable CI changes and finalized `CHANGELOG.md` into the repository's default branch. The tag must point to that reviewed history; do not make follow-up release-note changes after tagging.
+2. Configure a tag ruleset that restricts creation, update and deletion of `v*` tags to the maintainer/release process.
+3. Pre-create the `release` GitHub Environment. Require reviewer approval, enable prevention of self-review, restrict deployments to `v*` tags, and disable administrator bypass where available.
+4. Keep the repository Actions workflow-token default read-only. After manually confirming the tag ruleset and Environment protections, set the repository Actions variable `RELEASE_ENVIRONMENT_READY=true`.
+5. Record the documentation read-through above, then set `RELEASE_DOCUMENTATION_REVIEWED=true`.
+
+The release workflow fails closed if either readiness variable is missing or not `true`. These variables are operator attestations, not automatic evidence that GitHub settings are protected; verify the settings in the repository UI. Merely naming `environment: release` in workflow YAML creates no approval protection if the Environment has not been configured.
 
 ## Stable private state
 
@@ -57,7 +77,7 @@ The setup manager now accepts `VCLUSTER_LIMA_STATE_DIR` as the default private c
 ## Remaining release gates
 
 - Build and publish only from a reviewed version tag; verify archive hashes before extraction.
-- Add signed provenance or another trusted-channel guarantee for published checksum manifests.
+- Generate and verify signed provenance for each published asset; a checksum manifest alone does not authenticate the publisher.
 - Preserve the macOS and Ubuntu live upgrade/rollback evidence when updating the installer; rerun both profiles if service migration, private-state handling or Lima invocation changes.
-- Test security-hardening guidance and prerequisite messaging with developers on both supported profiles before publishing tagged assets.
+- Complete and record the documentation-only prerequisite/security read-through before tagging. Developer comprehension/usability testing has not been performed and is not implied.
 - Publish supported profiles, Platform/Kubernetes access requirements, network/security prerequisites, the Linux host-reboot worker limitation and managed cleanup procedure with the release.

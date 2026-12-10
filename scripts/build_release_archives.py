@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Build deterministic platform-labelled source archives for release testing.
+"""Build deterministic platform-labelled source archive candidates.
 
-These are packaging candidates, not a finished upgrade-safe installer. They
-contain Python source and runtime templates, not a compiled self-contained
-binary. Keep private state outside the extracted tree with
-VCLUSTER_LIMA_STATE_DIR while evaluating the install/upgrade path.
+The archives contain Python source and runtime templates, not a compiled
+self-contained binary. The install/upgrade/rollback path has passed live
+validation on each documented reference profile; this is not a compatibility
+guarantee for other host or component versions. Keep private state outside the
+extracted tree with VCLUSTER_LIMA_STATE_DIR.
 """
 import argparse
 import gzip
@@ -54,7 +55,7 @@ def metadata(version, platform):
         "distribution": "python-source-archive-candidate",
         "self_contained_binary": False,
         "installer_ready": True,
-        "upgrade_ready": False,
+        "upgrade_rollback_validation": "passed-on-documented-reference-profile",
     }
 
 
@@ -64,15 +65,17 @@ def info_text(details):
         f"Version: `{details['version']}`\n"
         f"Target profile: {details['profile']}\n\n"
         "This is a platform-labelled Python source bundle with a checksum-verifying "
-        "user installer. It is not a self-contained executable or a live-validated "
-        "upgrade path. It does not install Python, Lima, OpenSSL, Kubernetes or vCluster Platform. Review the "
+        "user installer. It is not a self-contained executable. Its install, upgrade "
+        "and rollback path passed live validation on this documented reference profile "
+        "only; that evidence is not a compatibility guarantee for other versions. It "
+        "does not install Python, Lima, OpenSSL, Kubernetes or vCluster Platform. Review the "
         "prerequisites and supported profile in the online [installation guide] "
         "(https://github.com/juanroldan1989/vcluster-lima-nodeprovider/blob/main/docs/installation.md) "
         "before use.\n\n"
         "Before preparing an installation, set `VCLUSTER_LIMA_STATE_DIR` to a stable, "
         "private directory outside this extracted release tree. Do not remove or move "
         "that directory while managed workers exist. Service migration is provided by the "
-        "explicit `upgrade` command, but upgrade/rollback behavior is not yet live-validated.\n"
+        "explicit `upgrade` command. Keep previously installed versions for rollback.\n"
     )
 
 

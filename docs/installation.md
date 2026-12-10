@@ -55,9 +55,9 @@ For source-checkout use, generated private files continue to default to the igno
 export VCLUSTER_LIMA_STATE_DIR="$HOME/.local/share/vcluster-lima-nodeprovider"
 ```
 
-Or pass the global `--state-dir PATH` option before the subcommand. An explicit option takes precedence over the environment variable. The directory contains credentials, certificates, configuration, helper logs and worker ownership records; keep it private and do not move or rename it while managed workers exist. Using a different state path changes the installation identity. Local archive candidates are still unpublished and unsigned, but the installer upgrade/rollback flow has passed live validation on both supported profiles; this state setting keeps private data separate from replaceable files.
+Or pass the global `--state-dir PATH` option before the subcommand. An explicit option takes precedence over the environment variable. The directory contains credentials, certificates, configuration, helper logs and worker ownership records; keep it private and do not move or rename it while managed workers exist. Using a different state path changes the installation identity. The versioned archive installer remains experimental; check [GitHub Releases](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/releases) for availability. Its upgrade/rollback flow has passed live validation on both documented reference profiles. This state setting keeps private data separate from replaceable files.
 
-The archive installer and upgrade commands remain experimental and are not published or signed. Their live upgrade/rollback behavior is recorded for the tested Ubuntu and macOS reference profiles in [release packaging status](release-packaging.md); other combinations remain unvalidated.
+The archive installer and upgrade commands remain experimental; check [GitHub Releases](https://github.com/juanroldan1989/vcluster-lima-nodeprovider/releases) for available assets. When assets are available, verify their checksums and signed provenance as described in [release packaging status](release-packaging.md). Live upgrade/rollback behavior is recorded for the tested Ubuntu and macOS reference profiles; other combinations remain unvalidated.
 
 ### 1. Find your Platform hostname
 
