@@ -195,6 +195,16 @@ The test checks application Ready replica counts, tenant Node readiness, Platfor
 
 The helper serializes provisioning operations. Timing from one run does not establish a provisioning guarantee. See [scale-down troubleshooting](troubleshooting.md#if-an-occupied-worker-remains) for type-label checks and disruption constraints.
 
+## Provisioning progress and recoverable failure validation
+
+**Test date:** 2026-12-10. **Result: passed for the macOS Apple Silicon/VZ reference profile.** Environment: macOS 15.8.3 arm64, Lima 2.1.0/VZ, host K3s `v1.33.6+k3s1`, vCluster Platform 5.0.0, CLI 0.37.4 and tenant chart 0.37.4. Used an isolated provider/template, one-worker capacity, short Lima home and disposable tenant `progress-20261210`; the helper was configured with a test-only Lima wrapper that failed exactly the first guest bootstrap invocation with exit code 42, then delegated all later calls to Lima. The injected message was synthetic and contained no credentials.
+
+Watched `./setup.sh status --watch --interval 5` while Platform synchronously provisioned the first worker. The CLI showed `starting or resuming VM` with the VM transitioning to Running, `updating guest packages` while `apt-get` was active, `installing guest dependencies`, then `running guest bootstrap`. During these helper phases the Platform NodeClaim remained Pending and the tenant had no Ready Node. This confirmed that helper work was visible separately from Platform and Kubernetes state.
+
+The first bootstrap attempt failed as intended. The helper ownership record showed a failed bootstrap phase and `guest_bootstrap_failed`, with a next action to inspect the guest bootstrap log privately and retry through Platform. The only helper error-log diagnostic was `Lima command failed: operation=shell exit_code=42`; the synthetic marker, request payload and guest bootstrap output did not appear in the status or helper error log. Platform retried the same claim and VM identity. The next attempt completed bootstrap; the NodeClaim then became Available and the tenant Node later became Ready. At the final check the same VM was Running, the ownership record had `phase=bootstrap_complete`, `ready=true` and no failure code. Removed the tenant and test provider through Platform/managed teardown; verified the temporary claim, VM, ownership record, LaunchAgent, provider, template and credential Secret were gone. Existing providers and VMs were not targeted.
+
+This verifies the local status/watch and redacted failure guidance for one live macOS VZ worker, including a simulated recoverable guest-bootstrap failure. It does not expose intermediate progress in the Platform UI, change the synchronous `/nodes` API or establish a provisioning-time guarantee. The helper's `bootstrap_complete` phase is distinct from an Available Platform NodeClaim and a Ready tenant Node.
+
 ## Earlier shared-capacity validation
 
 A separate live run on 2026-11-01 validated multiple tenants sharing one provider on macOS ARM64 with Lima 2.1.0, Platform 4.12.4 and tenant chart 0.37.1. Its aggregate managed worker count rose from two to four, returned to two through automatic empty-worker removal, then reached zero after tenant teardown. The matching Platform claims, helper ownership records and exact VM names were checked at each stage.
