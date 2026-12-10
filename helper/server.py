@@ -11,7 +11,9 @@ from pathlib import Path
 import re
 import ssl
 import subprocess
+import sys
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from helper.platform_profile import LEGACY_PROFILE_ID, profile_for_id
 
@@ -52,6 +54,7 @@ class Lima:
         self.lock = threading.RLock()
 
     def command(self, args, stdin=None, timeout=120):
+        operation = args[0] if args else "unknown"
         try:
             return subprocess.run(
                 [self.config["limactl"], "--tty=false", *args],
@@ -59,7 +62,24 @@ class Lima:
                 env=dict(os.environ, LIMA_HOME=self.config["lima_home"]) if self.config.get("lima_home") else None,
                 timeout=timeout, check=True,
             ).stdout
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+        except subprocess.CalledProcessError as error:
+            print(
+                f"Lima command failed: operation={operation} exit_code={error.returncode}",
+                file=sys.stderr, flush=True,
+            )
+            # Bootstrap output can contain registration tokens. Never log stdout or stderr.
+            raise APIError(502, "Lima operation failed; inspect the VM and its private bootstrap log") from None
+        except subprocess.TimeoutExpired:
+            print(
+                f"Lima command timed out: operation={operation} timeout_seconds={timeout}",
+                file=sys.stderr, flush=True,
+            )
+            raise APIError(502, "Lima operation failed; inspect the VM and its private bootstrap log") from None
+        except OSError as error:
+            print(
+                f"Lima command could not start: operation={operation} error_type={type(error).__name__}",
+                file=sys.stderr, flush=True,
+            )
             # Bootstrap output can contain registration tokens. Never return/log it.
             raise APIError(502, "Lima operation failed; inspect the VM and its private bootstrap log") from None
 
@@ -274,7 +294,17 @@ def make_handler(manager, token):
                 self.response(error.status, {"error": error.message})
             except (ValueError, TypeError, KeyError):
                 self.response(400, {"error": "Invalid request"})
-            except Exception:
+            except Exception as error:
+                frames = traceback.extract_tb(error.__traceback__)[-4:]
+                location = " -> ".join(
+                    f"{Path(frame.filename).name}:{frame.name}:{frame.lineno}"
+                    for frame in frames
+                )
+                print(
+                    f"Internal helper failure: method={self.command} path={self.path} "
+                    f"error_type={type(error).__name__} location={location}",
+                    file=sys.stderr, flush=True,
+                )
                 self.response(500, {"error": "Internal helper error; inspect local state"})
 
         do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = dispatch

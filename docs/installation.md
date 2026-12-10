@@ -55,9 +55,9 @@ For source-checkout use, generated private files continue to default to the igno
 export VCLUSTER_LIMA_STATE_DIR="$HOME/.local/share/vcluster-lima-nodeprovider"
 ```
 
-Or pass the global `--state-dir PATH` option before the subcommand. An explicit option takes precedence over the environment variable. The directory contains credentials, certificates, configuration, helper logs and worker ownership records; keep it private and do not move or rename it while managed workers exist. Using a different state path changes the installation identity. Release archive and installer candidates exist, but are not published or live-validated; until that flow is approved, this setting provides a state-separation primitive but does not make the repository checkout replaceable by itself.
+Or pass the global `--state-dir PATH` option before the subcommand. An explicit option takes precedence over the environment variable. The directory contains credentials, certificates, configuration, helper logs and worker ownership records; keep it private and do not move or rename it while managed workers exist. Using a different state path changes the installation identity. Local archive candidates are still unpublished and unsigned, but the installer upgrade/rollback flow has passed live validation on both supported profiles; this state setting keeps private data separate from replaceable files.
 
-The archive installer and upgrade commands are under development and are not yet a published or fully validated installation method. See the [release packaging status](release-packaging.md) for the candidate workflow and remaining macOS/Ubuntu live upgrade gates.
+The archive installer and upgrade commands remain experimental and are not published or signed. Their live upgrade/rollback behavior is recorded for the tested Ubuntu and macOS reference profiles in [release packaging status](release-packaging.md); other combinations remain unvalidated.
 
 ### 1. Find your Platform hostname
 

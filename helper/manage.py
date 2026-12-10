@@ -33,6 +33,7 @@ OWNER = "lima.automatalife.com/helper-id"
 DEFAULT_LISTEN_HOST = "0.0.0.0"  # nosec B104
 WILDCARD_HOSTS = (DEFAULT_LISTEN_HOST, "::")
 STARTUP_TIMEOUT = 30
+MACOS_LIMA_SOCKET_PATH_LIMIT = 104
 
 
 def run(command, **kwargs):
@@ -230,6 +231,22 @@ def local_directory(args):
     return directory
 
 
+def validate_lima_home(path, profile):
+    if path is None:
+        return None
+    resolved = Path(path).expanduser().resolve()
+    if profile["host_os"] == "macos":
+        # Lima puts a PID-suffixed SSH Unix socket under <LIMA_HOME>/<VM name>.
+        # The provider's longest VM name is `vclima-` plus a 24-character ID.
+        socket_path = resolved / ("vclima-" + "0" * 24) / ("ssh.sock." + "0" * 15)
+        if len(os.fsencode(socket_path)) >= MACOS_LIMA_SOCKET_PATH_LIMIT:
+            raise ValueError(
+                "--lima-home is too long for Lima's macOS Unix-domain socket path; "
+                "choose a shorter directory"
+            )
+    return resolved
+
+
 def default_state_dir():
     configured = os.environ.get("VCLUSTER_LIMA_STATE_DIR")
     return Path(configured).expanduser() if configured else ROOT / ".local"
@@ -323,6 +340,7 @@ subjectAltName = """ + ",".join(entries) + "\n"
 def prepare(args):
     directory = local_directory(args)
     profile = resolve_profile()
+    lima_home = validate_lima_home(args.lima_home, profile)
     if not 1 <= args.port <= 65535:
         raise ValueError("Invalid listen port")
     provider = name(args.provider_name, maximum=40)
@@ -369,8 +387,8 @@ def prepare(args):
     if profile["host_os"] == "linux":
         config["systemd_unit"] = "vcluster-lima-nodeprovider-" + helper_id(directory) + ".service"
         config["systemd_unit_path"] = str(systemd_user_directory() / config["systemd_unit"])
-    if args.lima_home:
-        config["lima_home"] = str(args.lima_home.expanduser().resolve())
+    if lima_home:
+        config["lima_home"] = str(lima_home)
     if list((directory / "nodes").glob("*.json")) and (directory / "config.json").exists():
         previous = json.loads((directory / "config.json").read_text())
         if previous != config:

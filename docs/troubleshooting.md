@@ -156,7 +156,7 @@ Use the installed ID in `vcluster create --template ...`, including any override
 
 ## A subprocess fails without detailed output
 
-Subprocess output is intentionally withheld because errors can contain credentials or registration data. Inspect the named operation privately in your local environment. Do not enable REST provider debugging or publish full OpenTofu state, kubeconfigs, registration payloads or unredacted bootstrap logs.
+Subprocess output is intentionally withheld because errors can contain credentials or registration data. The private `helper.err` log identifies the failed Lima operation and exit code or reports the exception type and source location for an unexpected API failure. For a macOS VZ `start` failure, check whether a custom `--lima-home` is too long: Lima places PID-suffixed Unix sockets under the inventory and the provider now rejects paths that exceed the supported socket length. Use a short path such as `/tmp/lima-test` for an isolated test inventory. Do not enable REST provider debugging or publish full OpenTofu state, kubeconfigs, registration payloads or unredacted bootstrap logs.
 
 For provisioning failures, use the [claim and bootstrap checks](#nodeclaim-stays-provisioning-or-bootstrap-fails). For helper startup, inspect its private `helper.err` file. See [SECURITY.md](../SECURITY.md) before sharing diagnostic material.
 

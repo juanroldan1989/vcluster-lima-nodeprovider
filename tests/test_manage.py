@@ -107,6 +107,17 @@ class SetupTests(unittest.TestCase):
         self.assertNotIn("@@", provider + tenant)
         self.assertNotIn("__WORKER_", (self.directory / "node.tf").read_text())
 
+    def test_macos_rejects_lima_home_that_exceeds_socket_path_limit(self):
+        self.args.lima_home = Path("/tmp") / ("l" * 90)
+        with patch("builtins.print"), self.assertRaisesRegex(ValueError, "--lima-home is too long"):
+            manage.prepare(self.args)
+        self.assertFalse((self.directory / "config.json").exists())
+
+    def test_macos_accepts_short_lima_home(self):
+        self.args.lima_home = Path("/tmp/vcluster-lima-test")
+        config = self.prepare()
+        self.assertEqual(config["lima_home"], str(self.args.lima_home.resolve()))
+
     def test_explicit_chart_version_is_preserved_in_configuration_and_template(self):
         self.args.chart_version = "0.37.5"
         config = self.prepare()
@@ -308,7 +319,7 @@ class SetupTests(unittest.TestCase):
                   "service_label": "com.github.test.lima"}
         version_root.mkdir(parents=True)
         directory.mkdir()
-        with patch.object(manage, "ROOT", version_root), \
+        with patch.object(manage, "ROOT", version_root.resolve()), \
              patch.object(manage, "run") as command, \
              patch.object(manage.subprocess, "run", return_value=SimpleNamespace(returncode=0)):
             manage.activate_updated_service(config, directory)

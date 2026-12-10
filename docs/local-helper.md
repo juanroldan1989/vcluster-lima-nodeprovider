@@ -65,7 +65,7 @@ The setup defaults to **1 CPU / 2Gi RAM / 30Gi disk** and Ubuntu 22.04 guests. T
 | 413 | Missing, empty or oversized request body; the limit is 2MiB. |
 | 502 | A Lima operation failed or timed out. |
 
-Errors omit subprocess output because bootstrap output can contain registration credentials. Unexpected internal failures return a generic 500 response. Some unimplemented HTTP methods are rejected by Python's HTTP server before routing.
+Errors omit subprocess output because bootstrap output can contain registration credentials. The private helper error log records a failed Lima operation and exit code, or the exception type and source location for an unexpected internal failure, without logging request bodies or exception messages. The HTTP response remains generic. Some unimplemented HTTP methods are rejected by Python's HTTP server before routing.
 
 ## Ownership, retries and capacity
 

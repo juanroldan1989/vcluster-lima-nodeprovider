@@ -221,8 +221,16 @@ def switch_current(install_root, target):
 def same_bundle(left, right):
     if any(path.is_symlink() for path in left.rglob("*")) or any(path.is_symlink() for path in right.rglob("*")):
         return False
-    left_files = {path.relative_to(left) for path in left.rglob("*") if path.is_file()}
-    right_files = {path.relative_to(right) for path in right.rglob("*") if path.is_file()}
+
+    def bundle_files(root):
+        return {
+            path.relative_to(root)
+            for path in root.rglob("*")
+            if path.is_file() and not ("__pycache__" in path.parts and path.suffix == ".pyc")
+        }
+
+    left_files = bundle_files(left)
+    right_files = bundle_files(right)
     if left_files != right_files:
         return False
     for relative in left_files:

@@ -2,12 +2,14 @@
 """Run the real process adapter against a fake executable, never installed Lima."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import io
 import os
 from pathlib import Path
 import stat
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from helper import server
@@ -53,11 +55,14 @@ class CommandTests(unittest.TestCase):
 
     def test_failed_creation_reserves_slot_and_retry_reuses_identity(self):
         self.manager.config["max_nodes"] = 1
-        with patch.dict(os.environ, {"FAKE_LIMA_FAIL": "start"}):
+        diagnostic = io.StringIO()
+        with redirect_stderr(diagnostic), patch.dict(os.environ, {"FAKE_LIMA_FAIL": "start"}):
             with self.assertRaises(server.APIError) as error:
                 self.manager.create(request())
         self.assertEqual(error.exception.status, 502)
         self.assertNotIn("synthetic-secret", error.exception.message)
+        self.assertIn("operation=start exit_code=1", diagnostic.getvalue())
+        self.assertNotIn("synthetic-secret", diagnostic.getvalue())
         self.assertFalse(self.manager.load("a" * 24)["ready"])
         with self.assertRaises(server.APIError) as full:
             self.manager.create(request("b" * 24))

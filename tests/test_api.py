@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Exercise the real HTTP handler using in-memory socket streams."""
 import base64
+from contextlib import redirect_stderr
 import io
 import json
 from types import SimpleNamespace
@@ -93,3 +94,21 @@ class APITests(unittest.TestCase):
         self.assertEqual(status, 502)
         self.assertNotIn("user_data", body)
         self.assertFalse(self.manager.load("a" * 24)["ready"])
+
+    def test_unexpected_error_logs_location_without_exception_or_request_data(self):
+        secret_marker = "synthetic-registration-secret"
+
+        def fail_with_sensitive_message(_request):
+            raise RuntimeError(secret_marker)
+
+        self.manager.create = fail_with_sensitive_message
+        diagnostic = io.StringIO()
+        with redirect_stderr(diagnostic):
+            status, body = self.call("POST", "/nodes", request())
+
+        self.assertEqual(status, 500)
+        self.assertEqual(body, {"error": "Internal helper error; inspect local state"})
+        self.assertIn("method=POST path=/nodes error_type=RuntimeError", diagnostic.getvalue())
+        self.assertIn("test_api.py:fail_with_sensitive_message", diagnostic.getvalue())
+        self.assertNotIn(secret_marker, diagnostic.getvalue())
+        self.assertNotIn(request()["user_data"], diagnostic.getvalue())
