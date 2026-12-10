@@ -109,6 +109,22 @@ Preparation does not create a tenant or VM.
 
 `status` reports helper health, managed worker records and Platform provider, node type and NodeClaim resources. Tenant creation is covered in [Create a tenant and observe a worker](#create-a-tenant-and-observe-a-worker).
 
+While a tenant is provisioning, follow helper-side steps from another terminal:
+
+```bash
+./setup.sh status --watch
+```
+
+Use `--interval 5` to poll less often. Status labels VM start, guest package setup and bootstrap separately, and reports the Lima VM state and Platform NodeClaims. **Helper bootstrap complete is not the same as a Ready tenant Node**; confirm Kubernetes readiness inside the tenant below. For a failed helper phase, status prints a safe failure code and suggested next action; inspect private logs only when needed.
+
+While a tenant is provisioning, follow helper-side steps from another terminal:
+
+```bash
+./setup.sh status --watch
+```
+
+Use `--interval 5` to poll less often. Status labels VM start, guest package setup and bootstrap separately, and reports the Lima VM state and Platform NodeClaims. **Helper bootstrap complete is not the same as a Ready tenant Node**; confirm Kubernetes readiness inside the tenant below. For a failed helper phase, status prints a safe failure code and suggested next action; inspect private logs only when needed.
+
 ![Idle Lima NodeProvider with four available slots and zero claimed workers](images/screenshots/lima-node-provider-shows-0-claimed-nodes.png)
 
 *The Lima provider is Available with four free worker slots and zero claimed nodes. This idle view was captured after tenant cleanup.*

@@ -21,8 +21,14 @@ class FakeLima(server.Lima):
         self.vms = set()
         self.fail_bootstrap = False
         self.started = 0
+        self.phase_history = []
 
     def command(self, args, stdin=None, timeout=120):
+        if args[0] in ("start", "shell"):
+            records = list(self.state.glob("*.json"))
+            if records:
+                record = json.loads(records[0].read_text())
+                self.phase_history.append((args[0], args[1:], record.get("phase")))
         if args[0] == "list":
             if args[1] == "--format=json":
                 if len(args) != 2:
@@ -60,7 +66,17 @@ class LifecycleTests(unittest.TestCase):
         first = self.manager.create(request())
         self.assertEqual(first, self.manager.create(request()))
         self.assertEqual(self.manager.started, 1)
-        self.assertNotIn("user_data", json.loads(self.manager.path(first["id"]).read_text()))
+        record = json.loads(self.manager.path(first["id"]).read_text())
+        self.assertNotIn("user_data", record)
+        self.assertEqual(record["phase"], "bootstrap_complete")
+        self.assertTrue(record["ready"])
+        self.assertEqual(record["failure_code"], None)
+        self.assertRegex(record["phase_started_at"], r"^\d{4}-\d\d-\d\dT.*Z$")
+        self.assertRegex(record["updated_at"], r"^\d{4}-\d\d-\d\dT.*Z$")
+        self.assertEqual(
+            [phase for _command, _args, phase in self.manager.phase_history],
+            ["starting_vm", "updating_guest_packages", "installing_guest_dependencies", "bootstrapping_guest"],
+        )
 
     def test_capacity_includes_unrecorded_owned_prefix(self):
         self.manager.vms.update({f"vclima-orphan-{i}" for i in range(8)} | {"manual-team-d"})
@@ -99,9 +115,15 @@ class LifecycleTests(unittest.TestCase):
         self.manager.fail_bootstrap = True
         with self.assertRaises(server.APIError):
             self.manager.create(request())
-        self.assertFalse(self.manager.load("a" * 24)["ready"])
+        failed = self.manager.load("a" * 24)
+        self.assertFalse(failed["ready"])
+        self.assertEqual(failed["phase"], "failed")
+        self.assertEqual(failed["failure_code"], "guest_bootstrap_failed")
         self.manager.fail_bootstrap = False
         self.assertTrue(self.manager.create(request())["ready"])
+        recovered = self.manager.load("a" * 24)
+        self.assertEqual(recovered["phase"], "bootstrap_complete")
+        self.assertIsNone(recovered["failure_code"])
         self.assertEqual(self.manager.started, 1)
 
     def test_missing_vm_repaired_and_retry_not_marked_ready(self):

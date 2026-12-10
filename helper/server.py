@@ -3,6 +3,7 @@
 """Authenticated local-lab VM API. Runs as the host user who owns Lima."""
 import argparse
 import base64
+from datetime import datetime, timezone
 import hmac
 import hashlib
 import json
@@ -20,6 +21,9 @@ from helper.platform_profile import LEGACY_PROFILE_ID, profile_for_id
 ID = re.compile(r"^[a-f0-9]{24}$")
 MAX_BODY = 2 * 1024 * 1024
 DEFAULT_WORKER_SIZE = {"cpus": 1, "memory_gib": 2, "disk_gib": 30}
+API_NODE_FIELDS = (
+    "id", "vm_name", "claim", "tenant", "project", "cpus", "memory_gib", "disk_gib", "ready",
+)
 
 
 def normalize_resources(config):
@@ -37,6 +41,11 @@ def configuration_id(config):
     fields = ("listen_host", "port", "max_nodes", "worker_size", "platform_hosts", "state_dir", "limactl", "lima_home", "platform_profile")
     data = {field: config.get(field) for field in fields}
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def api_node(node):
+    """Keep private progress metadata out of the existing Platform API response."""
+    return {field: node[field] for field in API_NODE_FIELDS if field in node}
 
 
 class APIError(Exception):
@@ -95,6 +104,29 @@ class Lima:
         with os.fdopen(descriptor, "w") as stream:
             json.dump(node, stream)
         temporary.replace(path)
+
+    @staticmethod
+    def timestamp():
+        return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+    def set_progress(self, node, phase, failure_code=None):
+        now = self.timestamp()
+        node["phase"] = phase
+        node["phase_started_at"] = now
+        node["updated_at"] = now
+        node["failure_code"] = failure_code
+        self.save(node)
+
+    def provisioning_command(self, node, phase, failure_code, args, stdin=None, timeout=120):
+        self.set_progress(node, phase)
+        try:
+            return self.command(args, stdin=stdin, timeout=timeout)
+        except APIError:
+            self.set_progress(node, "failed", failure_code=failure_code)
+            raise
+        except Exception:
+            self.set_progress(node, "failed", failure_code=failure_code + "_internal")
+            raise
 
     def load(self, identity):
         try:
@@ -163,9 +195,15 @@ class Lima:
                 if any(previous[key] != node[key] for key in request if key not in ("user_data", "ready")):
                     raise APIError(409, "A claim cannot change its VM identity or sizing")
                 node = previous
-                vm_status = self.status(node["vm_name"])
+                try:
+                    vm_status = self.status(node["vm_name"])
+                except APIError:
+                    self.set_progress(node, "failed", failure_code="vm_inventory_failed")
+                    raise
                 if node["ready"] and vm_status == "Running":
                     return node
+                node["ready"] = False
+                self.set_progress(node, "checking_vm")
             else:
                 # Include other vclima VMs in the ceiling even if their record was lost.
                 inventory = self.command(["list", "--format", "{{.Name}}"])
@@ -175,11 +213,10 @@ class Lima:
                     raise APIError(409, "Local Lima node capacity reached")
                 if node["vm_name"] in existing:
                     raise APIError(409, "VM exists without its ownership record; reconcile it manually")
-                self.save(node)  # Reserve ownership before provisioning; retries reuse it.
+                self.set_progress(node, "reserved")  # Reserve ownership before provisioning; retries reuse it.
             if vm_status is None:
                 node["ready"] = False
-                self.save(node)
-                self.command([
+                self.provisioning_command(node, "starting_vm", "vm_start_failed", [
                     "start", "--name=" + node["vm_name"], "--cpus=" + str(node["cpus"]),
                     "--memory=" + str(node["memory_gib"]), "--disk=" + str(node["disk_gib"]),
                     "--containerd=none", "--mount-none", "--arch=" + self.profile["lima_arch"],
@@ -190,20 +227,22 @@ class Lima:
                     "template:" + self.profile["guest_image"],
                 ], timeout=900)
             elif vm_status is not None:
-                self.command(["start", node["vm_name"]], timeout=300)
-            self.command(["shell", node["vm_name"], "--", "sudo", "apt-get", "update"], timeout=300)
-            self.command([
+                self.provisioning_command(node, "starting_vm", "vm_resume_failed",
+                                          ["start", node["vm_name"]], timeout=300)
+            self.provisioning_command(node, "updating_guest_packages", "guest_package_update_failed",
+                                      ["shell", node["vm_name"], "--", "sudo", "apt-get", "update"], timeout=300)
+            self.provisioning_command(node, "installing_guest_dependencies", "guest_dependencies_failed", [
                 "shell", node["vm_name"], "--", "sudo", "env", "DEBIAN_FRONTEND=noninteractive",
                 "apt-get", "install", "-y", "curl", "ca-certificates", "python3-yaml", "iproute2",
                 "iptables", "conntrack", "kmod", "socat", "ebtables", "ethtool",
             ], timeout=600)
             guest_script = Path(__file__).with_name("guest_bootstrap.py").read_text()
             payload = json.dumps({"user_data": request["user_data"], "platform_hosts": self.config["platform_hosts"]}).encode()
-            self.command([
+            self.provisioning_command(node, "bootstrapping_guest", "guest_bootstrap_failed", [
                 "shell", node["vm_name"], "--", "sudo", "python3", "-c", guest_script,
             ], stdin=payload, timeout=900)
-            node["ready"] = True  # Bootstrap completed; Kubernetes readiness is checked separately.
-            self.save(node)
+            node["ready"] = True  # Bootstrap completion is separate from Kubernetes Node readiness.
+            self.set_progress(node, "bootstrap_complete")
             return node
 
     def read(self, identity):
@@ -273,13 +312,13 @@ def make_handler(manager, token):
                     return
                 if self.path == "/nodes" and self.command == "POST":
                     request = self.read_json()
-                    self.response(200, manager.create(request))
+                    self.response(200, api_node(manager.create(request)))
                     return
                 identity = self.path.removeprefix("/nodes/")
                 if not self.path.startswith("/nodes/") or not ID.fullmatch(identity):
                     raise APIError(404, "Unknown endpoint")
                 if self.command == "GET":
-                    self.response(200, manager.read(identity))
+                    self.response(200, api_node(manager.read(identity)))
                 elif self.command == "DELETE":
                     manager.delete(identity)
                     self.response(200, {"id": identity})
@@ -287,7 +326,7 @@ def make_handler(manager, token):
                     request = self.read_json()
                     if request.get("id") != identity:
                         raise APIError(400, "Path and node identities differ")
-                    self.response(200, manager.create(request))
+                    self.response(200, api_node(manager.create(request)))
                 else:
                     raise APIError(405, "Unsupported method")
             except APIError as error:

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check actionable ownership diagnostics without changing Platform resources."""
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import shlex
@@ -104,13 +105,119 @@ class DeploymentGuidanceTests(unittest.TestCase):
         manage.name(template)
 
     def test_status_explicitly_reports_empty_resource_lists(self):
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status'])
         with patch.object(manage, 'configuration', return_value=self.config), \
              patch.object(manage, 'health', return_value={'status': 'ok'}), \
              patch.object(manage, 'run', return_value=SimpleNamespace(stdout=b'')), \
              patch('builtins.print') as output:
-            manage.status(self.args)
+            manage.status(args)
         messages = [call.args[0] for call in output.call_args_list]
+        self.assertIn('Managed workers:', messages)
+        self.assertIn('No managed workers found.', messages)
         self.assertIn('NodeProviders:', messages)
         self.assertIn('Node types:', messages)
         self.assertIn('NodeClaims:', messages)
         self.assertEqual(messages.count('No resources found.'), 3)
+
+    def test_status_reports_safe_provisioning_progress_and_next_action(self):
+        state = Path(self.config['state_dir'])
+        state.mkdir()
+        started = datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+        record = {
+            'id': 'a' * 24, 'vm_name': 'vclima-' + 'a' * 24, 'claim': 'claim-a',
+            'tenant': 'tenant-a', 'project': 'p-default', 'ready': False,
+            'phase': 'installing_guest_dependencies', 'phase_started_at': started,
+            'updated_at': started, 'failure_code': None,
+        }
+        (state / (record['id'] + '.json')).write_text(json.dumps(record))
+        lima = SimpleNamespace(status=lambda _name: 'Running')
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status'])
+        with patch.object(manage, 'configuration', return_value=self.config), \
+             patch.object(manage, 'health', return_value={'status': 'ok'}), \
+             patch.object(manage, 'Lima', return_value=lima), \
+             patch.object(manage, 'run', return_value=SimpleNamespace(stdout=b'')), \
+             patch('builtins.print') as output:
+            manage.status(args)
+        messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn('phase=installing guest dependencies', messages)
+        self.assertIn('elapsed=', messages)
+        self.assertIn('updated=' + started, messages)
+        self.assertIn('VM=Running', messages)
+        self.assertIn('bootstrap-complete=False', messages)
+        self.assertIn('Kubernetes Node readiness is checked separately', messages)
+        self.assertNotIn('user_data', messages)
+
+    def test_status_maps_known_safe_failure_to_action(self):
+        state = Path(self.config['state_dir'])
+        state.mkdir()
+        record = {
+            'id': 'b' * 24, 'vm_name': 'vclima-' + 'b' * 24, 'claim': 'claim-b',
+            'tenant': 'tenant-b', 'project': 'p-default', 'ready': False,
+            'phase': 'failed', 'phase_started_at': '2026-12-10T12:00:00Z',
+            'updated_at': '2026-12-10T12:00:00Z', 'failure_code': 'vm_start_failed',
+        }
+        (state / (record['id'] + '.json')).write_text(json.dumps(record))
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status'])
+        with patch.object(manage, 'configuration', return_value=self.config), \
+             patch.object(manage, 'health', return_value={'status': 'ok'}), \
+             patch.object(manage, 'Lima', return_value=SimpleNamespace(status=lambda _name: None)), \
+             patch.object(manage, 'run', return_value=SimpleNamespace(stdout=b'')), \
+             patch('builtins.print') as output:
+            manage.status(args)
+        messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn('failure=vm_start_failed', messages)
+        self.assertIn('Check the private helper error log and Lima host logs', messages)
+
+    def test_status_recommends_managed_retry_for_stopped_vm(self):
+        state = Path(self.config['state_dir'])
+        state.mkdir()
+        record = {
+            'id': 'e' * 24, 'vm_name': 'vclima-' + 'e' * 24, 'claim': 'claim-e',
+            'tenant': 'tenant-e', 'project': 'p-default', 'ready': True,
+            'phase': 'bootstrap_complete', 'phase_started_at': '2026-12-10T12:00:00Z',
+            'updated_at': '2026-12-10T12:00:00Z', 'failure_code': None,
+        }
+        (state / (record['id'] + '.json')).write_text(json.dumps(record))
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status'])
+        with patch.object(manage, 'configuration', return_value=self.config), \
+             patch.object(manage, 'health', return_value={'status': 'ok'}), \
+             patch.object(manage, 'Lima', return_value=SimpleNamespace(status=lambda _name: 'Stopped')), \
+             patch.object(manage, 'run', return_value=SimpleNamespace(stdout=b'')), \
+             patch('builtins.print') as output:
+            manage.status(args)
+        messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn('VM=Stopped', messages)
+        self.assertIn('Retry the managed claim through Platform', messages)
+        self.assertIn('keep the ownership record', messages)
+
+    def test_status_interprets_legacy_records_without_progress_fields(self):
+        state = Path(self.config['state_dir'])
+        state.mkdir()
+        for identity, ready in (("c" * 24, True), ("d" * 24, False)):
+            record = {
+                'id': identity, 'vm_name': 'vclima-' + identity,
+                'claim': 'claim-' + identity[0], 'tenant': 'tenant-' + identity[0],
+                'project': 'p-default', 'ready': ready,
+            }
+            (state / (identity + '.json')).write_text(json.dumps(record))
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status'])
+        lima = SimpleNamespace(status=lambda _name: 'Running')
+        with patch.object(manage, 'configuration', return_value=self.config), \
+             patch.object(manage, 'health', return_value={'status': 'ok'}), \
+             patch.object(manage, 'Lima', return_value=lima), \
+             patch.object(manage, 'run', return_value=SimpleNamespace(stdout=b'')), \
+             patch('builtins.print') as output:
+            manage.status(args)
+        messages = '\n'.join(str(call.args[0]) for call in output.call_args_list)
+        self.assertIn('phase=helper bootstrap complete elapsed=unknown', messages)
+        self.assertIn('phase=retry pending (legacy record) elapsed=unknown', messages)
+
+    def test_status_watch_refreshes_until_interrupted(self):
+        args = manage.parser().parse_args(['--state-dir', str(self.root), 'status', '--watch', '--interval', '3'])
+        with patch.object(manage, 'status_once') as snapshot, \
+             patch.object(manage.time, 'sleep', side_effect=KeyboardInterrupt), \
+             patch('builtins.print') as output:
+            manage.status(args)
+        snapshot.assert_called_once_with(args)
+        self.assertEqual(output.call_args_list[0].args, ('\nRefreshing in 3s (Ctrl+C to stop).\n',))
+        self.assertEqual(output.call_args_list[1].args, ('Stopped watching.',))

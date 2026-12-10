@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Run the real process adapter against a fake executable, never installed Lima."""
 from concurrent.futures import ThreadPoolExecutor
-import json
 import io
+import json
 import os
 from pathlib import Path
 import stat
@@ -63,7 +63,10 @@ class CommandTests(unittest.TestCase):
         self.assertNotIn("synthetic-secret", error.exception.message)
         self.assertIn("operation=start exit_code=1", diagnostic.getvalue())
         self.assertNotIn("synthetic-secret", diagnostic.getvalue())
-        self.assertFalse(self.manager.load("a" * 24)["ready"])
+        failed = self.manager.load("a" * 24)
+        self.assertFalse(failed["ready"])
+        self.assertEqual(failed["phase"], "failed")
+        self.assertEqual(failed["failure_code"], "vm_start_failed")
         with self.assertRaises(server.APIError) as full:
             self.manager.create(request("b" * 24))
         self.assertEqual(full.exception.status, 409)

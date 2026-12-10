@@ -62,8 +62,17 @@ class APITests(unittest.TestCase):
     def test_create_read_repair_and_idempotent_delete(self):
         data = request()
         path = "/nodes/" + data["id"]
-        self.assertEqual(self.call("POST", "/nodes", data)[0], 200)
-        self.assertTrue(self.call("GET", path)[1]["ready"])
+        status, created = self.call("POST", "/nodes", data)
+        expected_fields = set(data) - {"user_data"}
+        self.assertEqual(status, 200)
+        self.assertEqual(set(created), expected_fields)
+        self.assertTrue(created["ready"])
+        status, read = self.call("GET", path)
+        self.assertEqual(status, 200)
+        self.assertEqual(set(read), expected_fields)
+        self.assertTrue(read["ready"])
+        self.assertNotIn("phase", read)
+        self.assertNotIn("failure_code", read)
         self.manager.vms.clear()
         self.assertFalse(self.call("GET", path)[1]["ready"])
         self.assertTrue(self.call("PUT", path, data)[1]["ready"])

@@ -2,6 +2,7 @@
 """Prepare and deploy the local Lima NodeProvider without printing credentials."""
 import argparse
 import base64
+from datetime import datetime, timezone
 import errno
 import hashlib
 import http.client
@@ -23,7 +24,7 @@ import time
 import urllib.error
 from urllib.parse import urlparse
 
-from helper.server import configuration_id, load_config
+from helper.server import APIError, Lima, configuration_id, load_config
 from helper.platform_profile import resolve_profile, profile_for_id
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -735,18 +736,97 @@ def deploy(args):
     print("Installed provider and tenant template. No tenant or VM was created by this command.")
 
 
-def status(args):
+PROVISIONING_PHASE_LABELS = {
+    "reserved": "ownership reserved",
+    "checking_vm": "checking existing VM",
+    "starting_vm": "starting or resuming VM",
+    "updating_guest_packages": "updating guest packages",
+    "installing_guest_dependencies": "installing guest dependencies",
+    "bootstrapping_guest": "running guest bootstrap",
+    "bootstrap_complete": "helper bootstrap complete",
+    "failed": "provisioning failed",
+    "retry_pending": "retry pending (legacy record)",
+}
+PROVISIONING_FAILURE_ACTIONS = {
+    "vm_inventory_failed": "Check Lima availability and the private helper error log, then retry the managed Platform claim.",
+    "vm_start_failed": "Check the private helper error log and Lima host logs; verify host resources and the configured Lima inventory.",
+    "vm_resume_failed": "Inspect the owned VM with limactl, then retry through Platform; preserve its ownership record.",
+    "guest_package_update_failed": "Check guest network/package-repository access, then retry through Platform.",
+    "guest_dependencies_failed": "Check guest package installation and disk capacity, then retry through Platform.",
+    "guest_bootstrap_failed": "Inspect the guest bootstrap log privately for registration details, then retry through Platform.",
+}
+
+
+def elapsed_phase(data, now=None):
+    started = data.get("phase_started_at")
+    if not isinstance(started, str):
+        return "unknown"
+    try:
+        timestamp = datetime.fromisoformat(started.replace("Z", "+00:00"))
+        current = now or datetime.now(timezone.utc)
+        return f"{max(0, int((current - timestamp).total_seconds()))}s"
+    except (TypeError, ValueError):
+        return "unknown"
+
+
+def status_once(args):
     config = configuration(args)
     print("Helper health:", health(config))
-    for record in sorted(Path(config["state_dir"]).glob("*.json")):
-        data = json.loads(record.read_text())
-        print(data["vm_name"], "claim=" + data["claim"], "bootstrap-complete=" + str(data["ready"]))
+    records = [json.loads(path.read_text()) for path in sorted(Path(config["state_dir"]).glob("*.json"))]
+    print("Managed workers:")
+    if not records:
+        print("No managed workers found.")
+    else:
+        lima = Lima(config)
+        for data in records:
+            phase = data.get("phase")
+            if not isinstance(phase, str):
+                phase = "bootstrap_complete" if data.get("ready") else "retry_pending"
+            phase_label = PROVISIONING_PHASE_LABELS.get(phase, "unknown phase")
+            try:
+                vm_state = lima.status(data["vm_name"]) or "missing"
+            except APIError:
+                vm_state = "unknown"
+            print(
+                f"  {data['vm_name']} claim={data['claim']} tenant={data.get('tenant', 'unknown')} "
+                f"phase={phase_label} elapsed={elapsed_phase(data)} VM={vm_state} "
+                f"bootstrap-complete={bool(data.get('ready'))} updated={data.get('updated_at', 'unknown')}"
+            )
+            failure_code = data.get("failure_code")
+            if phase == "failed":
+                action = PROVISIONING_FAILURE_ACTIONS.get(
+                    failure_code,
+                    "Inspect private helper diagnostics and retry through Platform; keep the ownership record.",
+                )
+                print(f"    failure={failure_code or 'unknown'}; next: {action}")
+            elif vm_state in ("missing", "Stopped"):
+                print("    next: Retry the managed claim through Platform; keep the ownership record, then verify the tenant Node is Ready.")
+            elif phase == "retry_pending":
+                print("    next: Retry provisioning through Platform; preserve the ownership record.")
+            elif phase != "bootstrap_complete":
+                print("    next: Wait for this stage; Kubernetes Node readiness is checked separately.")
+            else:
+                print("    next: Check the tenant Node with kubectl; bootstrap completion does not mean Node Ready.")
     for title, resource in (("NodeProviders", "nodeproviders.storage.loft.sh"),
                             ("Node types", "nodetypes.storage.loft.sh"),
                             ("NodeClaims", "nodeclaims.storage.loft.sh")):
         result = run(kube(config, "get", resource, "-A"))
         print(title + ":")
         print(result.stdout.decode().strip() or "No resources found.")
+
+
+def status(args):
+    while True:
+        try:
+            status_once(args)
+            if not getattr(args, "watch", False):
+                return
+            interval = getattr(args, "interval", 2)
+            print(f"\nRefreshing in {interval}s (Ctrl+C to stop).\n", flush=True)
+            time.sleep(interval)
+        except KeyboardInterrupt:
+            print("Stopped watching.")
+            return
 
 
 def stop(args):
@@ -928,6 +1008,9 @@ def parser():
     teardown_parser.add_argument("--dry-run", action="store_true", help="Preview without making changes")
     teardown_parser.add_argument("--include-unmanaged", action="store_true", help="Include inactive legacy resources at the configured names")
     teardown_parser.add_argument("--timeout", type=positive, default=900, help="Cleanup timeout in seconds")
+    status_parser = commands.add_parser("status")
+    status_parser.add_argument("--watch", action="store_true", help="Refresh status until interrupted")
+    status_parser.add_argument("--interval", type=positive, default=2, help="Watch refresh interval in seconds")
     teardown_parser.set_defaults(action=teardown)
     for flag, default in (("port", 18443), ("max-nodes", 8), ("cpus", 1), ("memory-gib", 2), ("disk-gib", 30)):
         prepare_parser.add_argument("--" + flag, type=positive, default=default)
@@ -939,10 +1022,11 @@ def parser():
         prepare_parser.add_argument("--" + flag, default=default)
     prepare_parser.add_argument("--lima-home", type=Path)
     for command, action in (("prepare", prepare), ("start", start), ("check", check), ("deploy", deploy),
-                            ("status", status), ("stop", stop), ("upgrade", upgrade),
+                            ("stop", stop), ("upgrade", upgrade),
                             ("check-prerequisites", check_prerequisites)):
         subparser = prepare_parser if command == "prepare" else commands.add_parser(command)
         subparser.set_defaults(action=action)
+    status_parser.set_defaults(action=status)
     return result
 
 

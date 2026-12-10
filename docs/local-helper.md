@@ -52,6 +52,8 @@ The example payload is the base64 encoding of a synthetic shell script that runs
 
 `ready: true` in a request means the caller requires completed bootstrap. In a stored record it means the registration command exited successfully. It does not prove that Kubernetes has marked the worker Ready. HTTP create/update responses wait synchronously for provisioning to finish.
 
+Ownership records also keep private provisioning progress for the local status command: `phase`, `phase_started_at`, `updated_at` and a stable `failure_code` when a helper step fails. Older records without these fields remain valid; status infers their display phase from `ready`. These fields are local-only and are not added to the existing HTTP response or Platform/OpenTofu object.
+
 The setup defaults to **1 CPU / 2Gi RAM / 30Gi disk** and Ubuntu 22.04 guests. The saved host profile selects VZ/ARM64 on Apple Silicon or QEMU/x86_64 on the validated Linux profile; older manually written configs without a profile retain the legacy macOS ARM64 behavior. Both use Lima's shared `user-v2` networking. Host directory mounts are disabled. Configure `worker_size` or use the setup sizing flags to choose another shape. All requests must match the configured shape; changing an existing record's identity or sizing is rejected.
 
 | Status | Meaning |
@@ -69,7 +71,20 @@ Errors omit subprocess output because bootstrap output can contain registration 
 
 ## Ownership, retries and capacity
 
-Ownership is saved before VM creation. Records contain the ID, VM name, claim, project, tenant, sizing and completion status. Bootstrap payloads are not saved in ownership records. Records use mode `0600` and the state directory uses `0700`.
+Ownership is saved before VM creation. Records contain the ID, VM name, claim, project, tenant, sizing and completion status. During provisioning, the helper records phases for reservation, VM start/resume, package update, dependency installation and bootstrap. Completion means guest bootstrap exited successfully; it does not mean the tenant Kubernetes Node is Ready. A failure stores only a stable operation code, never the exception text, command output or bootstrap payload. Bootstrap payloads are not saved in ownership records. Records use mode `0600` and the state directory uses `0700`.
+
+| Stored phase | Meaning |
+| --- | --- |
+| `reserved` | This claim has an ownership record and is waiting to start. |
+| `checking_vm` | A managed retry is checking the VM before it resumes or repairs it. |
+| `starting_vm` | Lima is creating or resuming the worker VM. |
+| `updating_guest_packages` | The guest's package index is being updated. |
+| `installing_guest_dependencies` | Required guest utilities are being installed. |
+| `bootstrapping_guest` | The Platform-provided guest bootstrap is running. Its contents are never stored in the ownership record. |
+| `bootstrap_complete` | Guest bootstrap exited successfully; this does not assert Kubernetes Node readiness. |
+| `failed` | A helper stage failed; `failure_code` names the safe operation category, not raw error output. |
+
+Follow the current phase from another terminal with `./setup.sh status --watch`; use `--interval 5` to reduce polling. The status command reads the private phase record and Lima inventory, then shows Platform NodeClaims separately. A stopped or missing VM and a pending Platform claim can therefore be distinguished from guest bootstrap still running. `Ctrl+C` stops watching without changing the worker. Records written by older versions are not migrated; status infers `bootstrap_complete` from `ready: true` and `retry_pending` from `ready: false`.
 
 A retry uses the same record and VM. Failed bootstrap leaves `ready: false` so a subsequent create/update can retry registration. Reads detect both missing and stopped VMs; a subsequent update recreates a missing VM or resumes a stopped one before retrying bootstrap. See the troubleshooting guide for [bootstrap recovery](troubleshooting.md#nodeclaim-stays-provisioning-or-bootstrap-fails) and [missing or stopped VMs](troubleshooting.md#a-managed-vm-is-missing-or-stopped). The [opt-in Linux recovery acceptance](../CONTRIBUTING.md#opt-in-linux-qemukvm-worker-smoke-test) exercises these paths against real QEMU/KVM guests.
 

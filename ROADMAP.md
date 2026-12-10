@@ -101,7 +101,10 @@ Exit criterion: developers can install the provider on the documented macOS and 
 
 Optional follow-up: consider a Homebrew tap after the archive install path is validated. A self-contained binary is not a release blocker unless it demonstrably reduces setup burden without obscuring prerequisites.
 - [x] Publish a tested compatibility matrix and remaining limitations. See the [compatibility matrix](docs/compatibility.md).
-- [ ] Improve provisioning progress and actionable failure diagnostics.
+- [ ] Improve provisioning progress and actionable failure diagnostics without changing the synchronous Platform/OpenTofu API contract.
+  - [x] Persist safe helper-side lifecycle phases and failure codes, keep them out of HTTP responses, and show phase, elapsed time, Lima state and next action in `setup.sh status --watch`. Offline regression tests cover phase transitions, legacy records, retry behavior and secret redaction.
+  - [x] Document phase interpretation, failure follow-up and the distinction between helper bootstrap completion, Platform NodeClaim state and tenant Node readiness.
+  - [ ] Observe a disposable supported-profile worker provisioning live; confirm the reported phases line up with the VM, NodeClaim and tenant Node readiness, and verify one recoverable failure produces useful guidance without leaking guest data.
 - [x] Verify interrupted bootstrap, missing/stopped-VM recovery, helper restarts and ownership preservation. Offline regressions and the real Linux QEMU/KVM recovery acceptance are mapped in the [validation record](docs/autoscaling-validation.md#phase-7-recovery-acceptance-mapping). This does not claim automatic background reconciliation or worker recovery after host reboot.
 - [x] Review the helper's authentication and handling of registration credentials. The scoped pre-release review records the data flow, controls, deployment boundaries and rotation limitations in [docs/security-review.md](docs/security-review.md); it is not a penetration test or third-party audit.
 - [ ] Establish release notes, versioning and a tagged experimental `v0.1.0` release.

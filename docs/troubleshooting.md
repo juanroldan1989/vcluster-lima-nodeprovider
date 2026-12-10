@@ -164,19 +164,19 @@ For provisioning failures, use the [claim and bootstrap checks](#nodeclaim-stays
 
 Lima may need to download an Ubuntu image. Package installation, worker bootstrap and the nginx image pull add separate delays. The helper serializes VM operations, so a long bootstrap can queue another tenant's creation or deletion.
 
-Observe progress with the [claim and bootstrap checks](#nodeclaim-stays-provisioning-or-bootstrap-fails). Readiness waits are bounded observations, not provisioning guarantees.
+Run `./setup.sh status --watch` in another terminal to see the helper's current phase, elapsed time and Lima VM state alongside Platform NodeClaims. Use `--interval 5` to reduce polling. The `bootstrap_complete` phase only means the guest bootstrap process exited successfully; verify the tenant Node is Ready separately. Readiness waits are bounded observations, not provisioning guarantees.
 
 ## NodeClaim stays Provisioning or bootstrap fails
 
-Compare Platform claims, helper records and actual Lima inventory:
+Compare Platform claims, helper phases and actual Lima inventory:
 
 ```bash
-./setup.sh status
+./setup.sh status --watch
 kubectl --context k3d-host-cluster get nodeclaims.storage.loft.sh -A
 limactl list
 ```
 
-Inspect Platform status and events, private helper logs and the guest's root-readable `/var/log/vcluster-lima-bootstrap.log`. First-boot downloads and registration can take several minutes. Bootstrap completion alone does not prove Kubernetes Node readiness; confirm the worker inside the tenant using the [readiness checks](installation.md#4-confirm-readiness-inside-the-tenant).
+The helper status gives a phase-specific next action and preserves progress across helper restarts. For `vm_start_failed` or `vm_resume_failed`, inspect the private `helper.err` and Lima host logs. For `guest_package_update_failed` or `guest_dependencies_failed`, check guest network access, package repositories and disk space. For `guest_bootstrap_failed`, inspect the guest's root-readable `/var/log/vcluster-lima-bootstrap.log` privately; it can contain registration data. Also inspect Platform status and events. First-boot downloads and registration can take several minutes. Bootstrap completion alone does not prove Kubernetes Node readiness; confirm the worker inside the tenant using the [readiness checks](installation.md#4-confirm-readiness-inside-the-tenant).
 
 Failed bootstrap leaves `ready: false` in the ownership record and retains the reservation and stable identity for a managed retry. Retry through Platform rather than erasing ownership state. Registration logs can contain secrets; inspect them privately.
 
